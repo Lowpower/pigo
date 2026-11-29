@@ -559,8 +559,8 @@ func defaults(windows bool) map[string]Def {
 		"tui.editor.cursorRight":        {Keys: strs("right", "ctrl+f"), Description: "Move cursor right"},
 		"tui.editor.cursorWordLeft":     {Keys: strs("alt+left", "ctrl+left", "alt+b"), Description: "Move cursor word left"},
 		"tui.editor.cursorWordRight":    {Keys: strs("alt+right", "ctrl+right", "alt+f"), Description: "Move cursor word right"},
-		"tui.editor.cursorLineStart":    {Keys: strs("home", "ctrl+home", "ctrl+a"), Description: "Move to line start"},
-		"tui.editor.cursorLineEnd":      {Keys: strs("end", "ctrl+end", "ctrl+e"), Description: "Move to line end"},
+		"tui.editor.cursorLineStart":    {Keys: strs("home", "ctrl+a"), Description: "Move to line start"},
+		"tui.editor.cursorLineEnd":      {Keys: strs("end", "ctrl+e"), Description: "Move to line end"},
 		"tui.editor.jumpForward":        {Keys: strs("ctrl+]"), Description: "Jump forward to character"},
 		"tui.editor.jumpBackward":       {Keys: strs("ctrl+alt+]"), Description: "Jump backward to character"},
 		"tui.editor.pageUp":             {Keys: strs("pageup", "ctrl+pageup"), Description: "Scroll up by page"},
@@ -639,8 +639,8 @@ func defaults(windows bool) map[string]Def {
 		"tui.altScreen.searchNext":      {Keys: strs("enter", "ctrl+g"), Description: "Select the next search match"},
 		"tui.altScreen.searchPrevious":  {Keys: strs("shift+enter", "ctrl+shift+g"), Description: "Select the previous search match"},
 		"tui.altScreen.searchClose":     {Keys: strs("esc"), Description: "Close transcript search"},
-		"tui.altScreen.top":             {Keys: strs("home"), Description: "Scroll viewport to top"},
-		"tui.altScreen.bottom":          {Keys: strs("end"), Description: "Scroll viewport to bottom"},
+		"tui.altScreen.top":             {Keys: strs("ctrl+home"), Description: "Scroll viewport to top"},
+		"tui.altScreen.bottom":          {Keys: strs("ctrl+end"), Description: "Scroll viewport to bottom"},
 	}
 	if runtime.GOOS == "windows" {
 		d["app.suspend"] = Def{Description: "Suspend to background"}

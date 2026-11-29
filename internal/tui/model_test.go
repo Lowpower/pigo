@@ -847,9 +847,51 @@ func TestAltScreenWheelScroll(t *testing.T) {
 	if m.scrollOff != 1+5 {
 		t.Fatalf("alt wheel off=%d", m.scrollOff)
 	}
-	m = send(m, tea.KeyMsg{Type: tea.KeyEnd})
+	m = send(m, tea.KeyMsg{Type: tea.KeyCtrlEnd})
 	if m.scrollOff != 0 {
-		t.Fatalf("end should jump to latest, off=%d", m.scrollOff)
+		t.Fatalf("ctrl+end should jump to latest, off=%d", m.scrollOff)
+	}
+}
+
+func TestHomeEndMoveEditorCtrlHomeEndScrollTranscript(t *testing.T) {
+	m := New(testCfg())
+	m.altScreen = true
+	m.height = 10
+	m.editor.SetValue("hello world")
+	m.scrollOff = 3
+
+	m = send(m, tea.KeyMsg{Type: tea.KeyHome})
+	if _, col := m.editor.cursorLC(); col != 0 || m.scrollOff != 3 {
+		t.Fatalf("home: col=%d scrollOff=%d", col, m.scrollOff)
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnd})
+	if _, col := m.editor.cursorLC(); col != len("hello world") || m.scrollOff != 3 {
+		t.Fatalf("end: col=%d scrollOff=%d", col, m.scrollOff)
+	}
+
+	m = send(m, tea.KeyMsg{Type: tea.KeyHome})
+	m = send(m, tea.KeyMsg{Type: tea.KeyCtrlEnd})
+	if _, col := m.editor.cursorLC(); col != 0 || m.scrollOff != 0 {
+		t.Fatalf("ctrl+end: col=%d scrollOff=%d", col, m.scrollOff)
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyCtrlHome})
+	if _, col := m.editor.cursorLC(); col != 0 || m.scrollOff <= 3 {
+		t.Fatalf("ctrl+home: col=%d scrollOff=%d", col, m.scrollOff)
+	}
+}
+
+func TestCtrlHomeEndDoNothingOutsideFullscreen(t *testing.T) {
+	m := New(testCfg())
+	m.editor.SetValue("hello world")
+	m = send(m, tea.KeyMsg{Type: tea.KeyHome})
+	m = send(m, tea.KeyMsg{Type: tea.KeyCtrlEnd})
+	if _, col := m.editor.cursorLC(); col != 0 {
+		t.Fatalf("ctrl+end moved cursor, col=%d", col)
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnd})
+	m = send(m, tea.KeyMsg{Type: tea.KeyCtrlHome})
+	if _, col := m.editor.cursorLC(); col != len("hello world") {
+		t.Fatalf("ctrl+home moved cursor, col=%d", col)
 	}
 }
 
