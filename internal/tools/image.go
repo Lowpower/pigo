@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"image"
 	"image/draw"
 	"image/gif"
@@ -394,40 +396,86 @@ func fitAttachment(img ai.ImageContent, autoResize bool, profile *models.ImageRe
 	return ai.ImageContent{Type: "image", Data: norm.processed.data, MimeType: norm.processed.mimeType}, norm.processed.hints, true
 }
 
-// NormalizeToolResultImages resizes image blocks in a tool result before the
-// result enters history. Images that cannot be fit are left unchanged.
-func NormalizeToolResultImages(raw string, autoResize bool, profile *models.ImageResize) string {
+// NormalizeImageMIME lower-cases mime, maps image/jpg to image/jpeg, and
+// reports whether it is a type providers accept: png, jpeg, gif or webp.
+func NormalizeImageMIME(mime string) (string, bool) {
+	mime = strings.ToLower(strings.TrimSpace(mime))
+	if mime == "image/jpg" {
+		mime = "image/jpeg"
+	}
+	switch mime {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		return mime, true
+	}
+	return mime, false
+}
+
+// NormalizeToolResultImages validates and resizes image blocks in a tool
+// result before the result enters history. An image block whose data is not
+// valid base64 or whose mime type is unsupported returns an error, and the
+// caller must replace the whole result with it. Valid images that cannot be
+// fit are left unchanged. Validation runs even when autoResize is off.
+func NormalizeToolResultImages(raw string, autoResize bool, profile *models.ImageResize) (string, error) {
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || !autoResize || !strings.Contains(trimmed, `"image"`) {
-		return raw
+	if trimmed == "" || !strings.Contains(trimmed, `"image"`) {
+		return raw, nil
 	}
 	var obj struct {
 		Content []map[string]any `json:"content"`
 	}
 	if json.Unmarshal([]byte(trimmed), &obj) == nil && len(obj.Content) > 0 {
-		next, changed := normalizeImageBlocks(obj.Content, profile)
-		if !changed {
-			return raw
+		next, changed, err := checkToolImageBlocks(obj.Content, autoResize, profile)
+		if err != nil || !changed {
+			return raw, err
 		}
-		b, err := json.Marshal(map[string]any{"content": next})
-		if err != nil {
-			return raw
+		b, merr := json.Marshal(map[string]any{"content": next})
+		if merr != nil {
+			return raw, nil
 		}
-		return string(b)
+		return string(b), nil
 	}
 	var arr []map[string]any
 	if json.Unmarshal([]byte(trimmed), &arr) == nil && len(arr) > 0 {
-		next, changed := normalizeImageBlocks(arr, profile)
-		if !changed {
-			return raw
+		next, changed, err := checkToolImageBlocks(arr, autoResize, profile)
+		if err != nil || !changed {
+			return raw, err
 		}
-		b, err := json.Marshal(next)
-		if err != nil {
-			return raw
+		b, merr := json.Marshal(next)
+		if merr != nil {
+			return raw, nil
 		}
-		return string(b)
+		return string(b), nil
 	}
-	return raw
+	return raw, nil
+}
+
+func checkToolImageBlocks(blocks []map[string]any, autoResize bool, profile *models.ImageResize) ([]map[string]any, bool, error) {
+	if err := validateImageBlocks(blocks); err != nil {
+		return nil, false, err
+	}
+	if !autoResize {
+		return blocks, false, nil
+	}
+	next, changed := normalizeImageBlocks(blocks, profile)
+	return next, changed, nil
+}
+
+func validateImageBlocks(blocks []map[string]any) error {
+	for _, b := range blocks {
+		if typ, _ := b["type"].(string); typ != "image" {
+			continue
+		}
+		mime, _ := b["mimeType"].(string)
+		if _, ok := NormalizeImageMIME(mime); !ok {
+			return fmt.Errorf("tool returned an invalid image block: unsupported mime type %q", mime)
+		}
+		data, _ := b["data"].(string)
+		raw, err := base64.StdEncoding.DecodeString(data)
+		if err != nil || len(raw) == 0 {
+			return errors.New("tool returned an invalid image block: data is not valid base64")
+		}
+	}
+	return nil
 }
 
 func normalizeImageBlocks(blocks []map[string]any, profile *models.ImageResize) ([]map[string]any, bool) {

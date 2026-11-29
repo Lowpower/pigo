@@ -704,6 +704,33 @@ func TestExecutorAppliesResizeProfileToToolResult(t *testing.T) {
 	}
 }
 
+func TestExecutorRejectsInvalidToolImage(t *testing.T) {
+	for name, block := range map[string]map[string]any{
+		"bad base64": {"type": "image", "data": "!!not-base64!!", "mimeType": "image/png"},
+		"tiff":       {"type": "image", "data": widePNG(t, 8, 8), "mimeType": "image/tiff"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{
+				"content": []map[string]any{{"type": "text", "text": "shot"}, block},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := &Engine{
+				Tools: tools.NewRegistry(staticImageTool{out: string(raw)}),
+				Opts:  Options{Config: config.Config{}},
+			}
+			out, isErr := e.Executor().Execute(context.Background(), agent.ToolCall{Name: "shot"})
+			if !isErr {
+				t.Fatalf("expected error, got %s", out)
+			}
+			if !strings.Contains(out, "invalid image block") || strings.Contains(out, `"image"`) {
+				t.Fatalf("tool result = %s", out)
+			}
+		})
+	}
+}
+
 func TestRPCSteerQueuesImages(t *testing.T) {
 	e := &Engine{Opts: Options{Config: config.Config{SteeringMode: "one-at-a-time"}}}
 	serveRPC(t, e, `{"type":"steer","message":"nudge","images":[{"type":"image","data":"BBB","mimeType":"image/jpeg"}]}
