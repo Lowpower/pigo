@@ -80,8 +80,9 @@ From top to bottom:
 - **Footer** — working directory, git branch, session name, token/cost usage,
   current model, and shortcuts (`/help` for the rest)
 
-`--tui-mode` is `regular` (default) or `fullscreen`. See
-[Usage](docs/usage.md) and [keybindings](docs/keybindings.md).
+`--tui-mode` is `fullscreen` (default) or `regular`. Use `--tui-mode regular`
+or `"tuiMode": "regular"` in `settings.json` to keep the terminal's own
+scrollback. See [Usage](docs/usage.md) and [keybindings](docs/keybindings.md).
 
 ## Sessions
 
