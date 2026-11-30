@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 )
 
 func TestHardwareCursorWhenLastOverlayCloses(t *testing.T) {
@@ -92,5 +94,34 @@ func cursorMsgKind(msg tea.Msg) string {
 		return "hide"
 	default:
 		return "other"
+	}
+}
+
+func TestEditorSoftCursorHiddenWithHardwareCursor(t *testing.T) {
+	lipgloss.SetColorProfile(termenv.ANSI)
+	t.Cleanup(func() { lipgloss.SetColorProfile(termenv.Ascii) })
+
+	const reverse = "\x1b[7m"
+	cases := []struct {
+		name     string
+		hardware bool
+		wantSoft bool
+	}{
+		{"hardware cursor on", true, false},
+		{"hardware cursor off", false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := testCfg()
+			cfg.ShowHardwareCursor = &tc.hardware
+			m := New(cfg)
+			m.editor.ta.SetValue("hello")
+			m.editor.ta.Cursor.Blink = false
+
+			got := strings.Contains(m.framedEditor(), reverse)
+			if got != tc.wantSoft {
+				t.Fatalf("reverse-video cursor present = %v, want %v", got, tc.wantSoft)
+			}
+		})
 	}
 }

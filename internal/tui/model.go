@@ -329,6 +329,10 @@ func (m Model) editorBorderColor() string {
 
 func (m Model) framedEditor() string {
 	m.editor.syncHeight(m.height)
+	if m.cfg.HardwareCursor() {
+		// textarea only paints the reverse-video cursor cell while Blink is false.
+		m.editor.ta.Cursor.Blink = true
+	}
 	inner := m.editor.View()
 	if n := m.cfg.EditorPadX(); n > 0 {
 		inner = padLines(inner, n)
