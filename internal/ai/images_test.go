@@ -7,6 +7,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -125,5 +127,41 @@ func TestGenerateImagesRejectsEmptyPromptAndHTTPError(t *testing.T) {
 	_, err := GenerateImages(context.Background(), models.Model{ID: "m", BaseURL: srv.URL + "/v1"}, "x", ClientConfig{APIKey: "k"})
 	if err == nil || !strings.Contains(err.Error(), "402") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestGenerateImagesAppliesModelsJSONHeaders(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"images":[{"image_url":"data:image/png;base64,QQQ"}]}}]}`))
+	}))
+	defer srv.Close()
+
+	path := filepath.Join(t.TempDir(), "models.json")
+	if err := os.WriteFile(path, []byte(`{"providers":{"imgprov":{"headers":{"X-Gateway":"gw","X-Shared":"provider"}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := models.LoadUserJSON(path); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = models.LoadUserJSON(filepath.Join(t.TempDir(), "missing.json")) })
+
+	model := models.Model{
+		Provider: "imgprov", ID: "m", BaseURL: srv.URL + "/v1",
+		Headers: map[string]string{"x-shared": "model"},
+	}
+	cfg := ClientConfig{APIKey: "k", Headers: map[string]string{"X-Shared": "auth", "X-Auth": "a"}}
+	if _, err := GenerateImages(context.Background(), model, "x", cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("X-Gateway") != "gw" || got.Get("X-Auth") != "a" {
+		t.Fatalf("headers = %v", got)
+	}
+	if got.Get("X-Shared") != "model" {
+		t.Fatalf("X-Shared = %q, want the model header to win", got.Get("X-Shared"))
+	}
+	if got.Get("Authorization") != "Bearer k" {
+		t.Fatalf("authorization = %q", got.Get("Authorization"))
 	}
 }
