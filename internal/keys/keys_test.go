@@ -260,6 +260,22 @@ func TestShiftedSymbolMatchesBasePlusShift(t *testing.T) {
 	if !unix.Matches("ctrl+a", "tui.editor.cursorLineStart") || unix.Matches("ctrl+shift+a", "tui.editor.cursorLineStart") {
 		t.Fatal("ctrl+a must not match ctrl+shift+a")
 	}
+	for key, action := range map[string]string{
+		"home": "tui.editor.cursorLineStart", "end": "tui.editor.cursorLineEnd",
+		"ctrl+home": "tui.altScreen.top", "ctrl+end": "tui.altScreen.bottom",
+	} {
+		if !unix.Matches(key, action) {
+			t.Fatalf("%s should match %s", key, action)
+		}
+	}
+	for key, action := range map[string]string{
+		"ctrl+home": "tui.editor.cursorLineStart", "ctrl+end": "tui.editor.cursorLineEnd",
+		"home": "tui.altScreen.top", "end": "tui.altScreen.bottom",
+	} {
+		if unix.Matches(key, action) {
+			t.Fatalf("%s must not match %s", key, action)
+		}
+	}
 	if !unix.Matches("ctrl+-", "tui.editor.undo") {
 		t.Fatal("undo stays ctrl+-")
 	}

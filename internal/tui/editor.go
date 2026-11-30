@@ -61,6 +61,8 @@ func newPromptEditor() promptEditor {
 	ta.KeyMap.DeleteBeforeCursor.SetEnabled(false)
 	ta.KeyMap.LinePrevious = key.NewBinding(key.WithKeys("up"))
 	ta.KeyMap.LineNext = key.NewBinding(key.WithKeys("down"))
+	ta.KeyMap.InputBegin = key.NewBinding(key.WithKeys("alt+<"))
+	ta.KeyMap.InputEnd = key.NewBinding(key.WithKeys("alt+>"))
 	ta.Focus()
 	return promptEditor{
 		ta:      ta,

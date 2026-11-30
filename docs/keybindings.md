@@ -39,7 +39,11 @@ paste is `alt+v`, …).
 | `app.session.toggleNamedFilter` | ctrl+n |
 
 Editor motions follow emacs-style ctrl/alt chords (`ctrl+a`/`e`, `ctrl+w`,
-`ctrl+k`, `ctrl+y`, …). Tree, session picker, model editor, and fullscreen
+`ctrl+k`, `ctrl+y`, …). `home` / `end` always move the editor cursor to the
+start / end of the current line, in both normal and fullscreen mode.
+`ctrl+home` / `ctrl+end` scroll the fullscreen transcript to the top / bottom
+(`tui.altScreen.top` / `tui.altScreen.bottom`) and never move the editor
+cursor. Tree, session picker, model editor, and fullscreen
 search have their own action ids (`app.tree.*`, `app.session.*`,
 `app.models.*`, `tui.altScreen.*`). Empty `Keys` in the default table means
 unbound until set in `keybindings.json`. In fullscreen, `app.message.copy`
