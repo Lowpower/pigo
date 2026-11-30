@@ -330,8 +330,10 @@ func (m Model) editorBorderColor() string {
 func (m Model) framedEditor() string {
 	m.editor.syncHeight(m.height)
 	if m.cfg.HardwareCursor() {
-		// textarea only paints the reverse-video cursor cell while Blink is false.
-		m.editor.ta.Cursor.Blink = true
+		// Blink false paints Cursor.Style. The truecolor style marks that cell
+		// so the final view can find it and strip the reverse video.
+		m.editor.ta.Cursor.Style = hardwareCursorStyle
+		m.editor.ta.Cursor.Blink = false
 	}
 	inner := m.editor.View()
 	if n := m.cfg.EditorPadX(); n > 0 {
@@ -1672,6 +1674,10 @@ func (m *Model) appendCacheMissNotice() {
 
 // View implements tea.Model.
 func (m Model) View() string {
+	return placeHardwareCursor(m.screenView(), m.cfg.HardwareCursor() && !m.quitting)
+}
+
+func (m Model) screenView() string {
 	if m.quitting {
 		return "bye\n"
 	}
@@ -2087,7 +2093,7 @@ func runEngine(cfg config.Config, eng *runtime.Engine, openResume bool) (err err
 	if useMouseTracking(m.cfg) {
 		opts = append(opts, tea.WithMouseCellMotion())
 	}
-	opts = append(opts, tea.WithInput(programInput()))
+	opts = append(opts, tea.WithInput(programInput()), tea.WithOutput(newHardwareCursorWriter(os.Stdout)))
 	p := tea.NewProgram(m, opts...)
 	if m.extHub != nil {
 		m.extHub.send = func(msg tea.Msg) { p.Send(msg) }
