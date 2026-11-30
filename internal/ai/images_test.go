@@ -4,28 +4,37 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Lowpower/pigo/internal/models"
 )
+
+const testPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
 func TestParseOpenRouterImages(t *testing.T) {
 	raw := []byte(`{"choices":[{"message":{"images":[{"image_url":{"url":"data:image/png;base64,AAA"}}]}}]}`)
-	got, err := parseOpenRouterImages(raw)
+	got, err := parseOpenRouterImages(raw, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].MimeType != "image/png" || got[0].Data != "AAA" {
+	if len(got.Images) != 1 || got.Images[0].MimeType != "image/png" || got.Images[0].Data != "AAA" {
 		t.Fatalf("%+v", got)
+	}
+	if got.Usage != nil {
+		t.Fatalf("usage = %+v", got.Usage)
 	}
 }
 
-func TestGenerateOpenRouterImages(t *testing.T) {
-	var gotAuth, gotModel string
+func TestGenerateImagesUsesConfigAndPricesUsage(t *testing.T) {
+	var gotAuth, gotExtra, gotModel string
 	var modalities []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("authorization")
+		gotExtra = r.Header.Get("x-extra")
 		body, _ := io.ReadAll(r.Body)
 		var req map[string]any
 		_ = json.Unmarshal(body, &req)
@@ -35,33 +44,86 @@ func TestGenerateOpenRouterImages(t *testing.T) {
 			s, _ := v.(string)
 			modalities = append(modalities, s)
 		}
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"images":[{"image_url":"data:image/png;base64,QQQ"}]}}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"images":[{"image_url":"data:image/png;base64,` + testPNG + `"}]}}],` +
+			`"usage":{"prompt_tokens":1000000,"completion_tokens":100000}}`))
 	}))
 	defer srv.Close()
 
-	t.Setenv("OPENROUTER_API_KEY", "or-key")
-	t.Setenv("OPENROUTER_BASE_URL", srv.URL+"/v1")
-	got, err := generateOpenRouterImages(context.Background(), "a cat", "")
+	model := models.Model{Provider: "openrouter", ID: "vendor/pic", Type: "image", BaseURL: srv.URL + "/v1", Cost: &models.Cost{Input: 1, Output: 10}}
+	got, err := GenerateImages(context.Background(), model, " a cat ", ClientConfig{APIKey: "or-key", Headers: map[string]string{"x-extra": "1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotAuth != "Bearer or-key" {
-		t.Fatalf("auth=%q", gotAuth)
-	}
-	if gotModel != DefaultImagesModel {
-		t.Fatalf("model=%q", gotModel)
+	if gotAuth != "Bearer or-key" || gotExtra != "1" || gotModel != "vendor/pic" {
+		t.Fatalf("auth=%q extra=%q model=%q", gotAuth, gotExtra, gotModel)
 	}
 	if strings.Join(modalities, ",") != "image" {
 		t.Fatalf("modalities=%v", modalities)
 	}
-	if len(got) != 1 || got[0].Data != "QQQ" {
-		t.Fatalf("%+v", got)
+	if len(got.Images) != 1 || got.Images[0].Data != testPNG {
+		t.Fatalf("%+v", got.Images)
+	}
+	if got.Usage == nil || math.Abs(got.Usage.Cost.Total-2) > 1e-9 {
+		t.Fatalf("usage = %+v", got.Usage)
 	}
 }
 
-func TestGenerateOpenRouterImagesRequiresKey(t *testing.T) {
-	t.Setenv("OPENROUTER_API_KEY", "")
-	if _, err := generateOpenRouterImages(context.Background(), "hi", ""); err == nil {
-		t.Fatal("expected missing key")
+func TestGenerateImagesPrefersReportedCost(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"images":[{"image_url":"data:image/png;base64,QQQ"}]}}],` +
+			`"usage":{"prompt_tokens":10,"completion_tokens":20,"cost":0.039}}`))
+	}))
+	defer srv.Close()
+	model := models.Model{ID: "m", BaseURL: srv.URL + "/v1", Cost: &models.Cost{Input: 100, Output: 100}}
+	got, err := GenerateImages(context.Background(), model, "x", ClientConfig{APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Usage == nil || got.Usage.Cost.Total != 0.039 || got.Usage.TotalTokens != 30 {
+		t.Fatalf("usage = %+v", got.Usage)
+	}
+}
+
+func TestGenerateImagesKeepsUsageWhenNoImage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"choices":[{"message":{}}],"usage":{"prompt_tokens":5,"completion_tokens":1,"cost":0.01}}`))
+	}))
+	defer srv.Close()
+	got, err := GenerateImages(context.Background(), models.Model{ID: "m", BaseURL: srv.URL + "/v1"}, "x", ClientConfig{APIKey: "k"})
+	if err == nil {
+		t.Fatal("expected no-image error")
+	}
+	if got.Usage == nil || got.Usage.Cost.Total != 0.01 {
+		t.Fatalf("usage = %+v", got.Usage)
+	}
+}
+
+func TestGenerateImagesCallerAuthorizationHeaderWins(t *testing.T) {
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("authorization")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"images":[{"image_url":"data:image/png;base64,QQQ"}]}}]}`))
+	}))
+	defer srv.Close()
+	cfg := ClientConfig{APIKey: "ignored", Headers: map[string]string{"Authorization": "Token abc"}}
+	if _, err := GenerateImages(context.Background(), models.Model{ID: "m", BaseURL: srv.URL + "/v1"}, "x", cfg); err != nil {
+		t.Fatal(err)
+	}
+	if gotAuth != "Token abc" {
+		t.Fatalf("auth=%q", gotAuth)
+	}
+}
+
+func TestGenerateImagesRejectsEmptyPromptAndHTTPError(t *testing.T) {
+	if _, err := GenerateImages(context.Background(), models.Model{ID: "m"}, "  ", ClientConfig{}); err == nil {
+		t.Fatal("expected prompt error")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "nope", http.StatusPaymentRequired)
+	}))
+	defer srv.Close()
+	_, err := GenerateImages(context.Background(), models.Model{ID: "m", BaseURL: srv.URL + "/v1"}, "x", ClientConfig{APIKey: "k"})
+	if err == nil || !strings.Contains(err.Error(), "402") {
+		t.Fatalf("err = %v", err)
 	}
 }

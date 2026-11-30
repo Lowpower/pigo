@@ -23,7 +23,7 @@ short.
 | `describeNamespace(name)` | Async. Resolves to `{ name, description?, instructions?, tools }`, or `null`. |
 | `models.getAvailableOfType(type, provider?)` | Async. Lists `chat`, `classifier`, or `image` models whose provider has credentials. |
 | `models.classify(model, context)` | Async. Resolves to `{ stopReason: "error", errorMessage: "not implemented" }`. |
-| `models.generateImages(model, context)` | Async. Same not-implemented result as `classify`. |
+| `models.generateImages(model, context)` | Async. Generates images with the session credentials of the model's provider and adds the usage to the session cost. `model` is `{ provider, id }`; omit both for the default OpenRouter model. `context` is `{ prompt }` or `{ messages }` (user text is joined). Resolves to `{ provider, model, stopReason, images, usage?, errorMessage? }`. `stopReason` is `stop` or `error`; `images` are `{ type: "image", data, mimeType }` blocks that `image()` accepts. |
 
 `searchTools`, `describeTool`, and `describeNamespace` return promises. Await
 them.

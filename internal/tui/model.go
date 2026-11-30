@@ -1283,9 +1283,13 @@ func (m Model) startImageGen(prompt string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.transcript = append(m.transcript, entry{role: "meta", rendered: m.metaStyle.Render("generating image…")})
+	eng := m.engine
 	return m, func() tea.Msg {
-		imgs, err := ai.GenerateImages(context.Background(), prompt, "")
-		return imageGenMsg{prompt: prompt, images: imgs, err: err}
+		if eng == nil {
+			return imageGenMsg{prompt: prompt, err: fmt.Errorf("no session engine")}
+		}
+		res, _, err := eng.GenerateImages(context.Background(), "", "", prompt)
+		return imageGenMsg{prompt: prompt, images: res.Images, err: err}
 	}
 }
 

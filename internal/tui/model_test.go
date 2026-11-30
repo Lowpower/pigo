@@ -1,7 +1,9 @@
 package tui
 
 import (
-	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -631,15 +633,24 @@ func TestThemeOptsUsesResolvedThemeFiles(t *testing.T) {
 }
 
 func TestSlashImageGenerates(t *testing.T) {
-	orig := ai.GenerateImages
-	t.Cleanup(func() { ai.GenerateImages = orig })
-	ai.GenerateImages = func(_ context.Context, prompt, _ string) ([]ai.ImageContent, error) {
-		if prompt != "a cube" {
-			t.Fatalf("prompt=%q", prompt)
-		}
-		return []ai.ImageContent{{Type: "image", MimeType: "image/png", Data: "AAA"}}, nil
+	var gotAuth, gotPrompt string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("authorization")
+		body, _ := io.ReadAll(r.Body)
+		gotPrompt = string(body)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"images":[{"image_url":"data:image/png;base64,AAA"}]}}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`))
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("OPENROUTER_API_KEY", "")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(`{"openrouter":{"type":"api_key","key":"stored-key"}}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	models.SetUserOverlay("openrouter", []models.Model{{Type: "image", ID: models.DefaultImageModelID, BaseURL: srv.URL + "/v1"}})
+	t.Cleanup(func() { models.SetUserOverlay("openrouter", nil) })
+
 	m := New(testCfg())
+	m.engine = &runtime.Engine{Opts: runtime.Options{AgentDir: dir}}
 	m = submit(m, "/image")
 	if len(m.transcript) == 0 || !strings.Contains(m.transcript[len(m.transcript)-1].rendered, "usage: /image") {
 		t.Fatalf("usage = %+v", m.transcript)
@@ -654,6 +665,9 @@ func TestSlashImageGenerates(t *testing.T) {
 	m = send(m, cmd())
 	if len(m.history) != 2 || m.history[1].Images[0].Data != "AAA" {
 		t.Fatalf("history=%+v", m.history)
+	}
+	if gotAuth != "Bearer stored-key" || !strings.Contains(gotPrompt, "a cube") {
+		t.Fatalf("auth=%q body=%q", gotAuth, gotPrompt)
 	}
 }
 
