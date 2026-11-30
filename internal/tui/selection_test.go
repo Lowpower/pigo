@@ -16,12 +16,15 @@ import (
 )
 
 func TestUseMouseTrackingFollowsFullscreenOnly(t *testing.T) {
-	if useMouseTracking(config.Config{}) {
+	if useMouseTracking(config.Config{TUIMode: "regular"}) {
 		t.Fatal("regular mode must leave native terminal selection")
 	}
 	on := true
-	if useMouseTracking(config.Config{FullscreenCopyOnSelect: &on}) {
+	if useMouseTracking(config.Config{TUIMode: "regular", FullscreenCopyOnSelect: &on}) {
 		t.Fatal("copy-on-select must not steal the mouse in regular mode")
+	}
+	if !useMouseTracking(config.Config{}) {
+		t.Fatal("default mode is fullscreen and should capture mouse")
 	}
 	if !useMouseTracking(config.Config{TUIMode: "fullscreen"}) {
 		t.Fatal("fullscreen should capture mouse for app-owned selection")

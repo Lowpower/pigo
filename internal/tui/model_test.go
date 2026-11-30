@@ -24,7 +24,7 @@ import (
 
 func testCfg() config.Config {
 	z := 0
-	return config.Config{Provider: "anthropic", Model: "claude-sonnet-4", Theme: "default", OutputPad: &z}
+	return config.Config{Provider: "anthropic", Model: "claude-sonnet-4", Theme: "default", TUIMode: "regular", OutputPad: &z}
 }
 
 // submit types text into the editor and presses Enter.

@@ -450,8 +450,19 @@ func TestLoadTuiMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.TuiMode() != "regular" || cfg.FullscreenExit() != "transcript" {
+	if cfg.TuiMode() != "fullscreen" || cfg.FullscreenExit() != "transcript" {
 		t.Fatalf("defaults mode=%s exit=%s", cfg.TuiMode(), cfg.FullscreenExit())
+	}
+	regularDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(regularDir, "settings.json"), []byte(`{"tuiMode":"regular"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(regularDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TuiMode() != "regular" {
+		t.Fatalf("explicit regular mode=%s", cfg.TuiMode())
 	}
 	dir := t.TempDir()
 	raw := `{"tuiMode":"fullscreen","fullscreenExitOutput":"resume-hint"}`

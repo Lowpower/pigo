@@ -44,7 +44,7 @@ are saved. Unknown keys are kept.
 | `terminal.{showImages,imageWidthCells,hyperlinks,images,clearOnShrink,showTerminalProgress,trueColor}` | TUI terminal |
 | `markdown.{mermaid,codeBlockIndent}` | Markdown rendering |
 | `images.{blockImages,autoResize}` | Image attachments (autoResize default true, max edge 2000) |
-| `tuiMode` / `fullscreenExitOutput` | TUI layout (`regular` keeps native terminal selection; `fullscreen` uses the alternate screen) |
+| `tuiMode` / `fullscreenExitOutput` | TUI layout (default `fullscreen` uses the alternate screen; `"tuiMode": "regular"` keeps the terminal's own scrollback and native selection) |
 | `fullscreenScrollbar` | `auto` \| `always` \| `hidden` (bool true/false still accepted; unset is `auto`) |
 | `fullscreenCopyOnSelect` | Fullscreen only: copy the mouse selection on release (default true). When false, the highlight stays and `Ctrl+X` copies it |
 | `fullscreenWheelScrollLines` | Lines per mouse-wheel event in fullscreen mode. `auto` (default) speeds up fast wheel spins where the terminal does not. A number is a fixed line count, clamped from 1 to 100. Alt+wheel moves five times as far |

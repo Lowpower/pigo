@@ -12,10 +12,12 @@ otherwise print/text mode.
 | `--mode json` | JSONL agent events on stdout ([json.md](json.md)) |
 | `--mode rpc` | JSONL request/response on stdin/stdout ([rpc.md](rpc.md)) |
 
-`--tui-mode` is `regular` or `fullscreen`. Regular mode leaves mouse selection
-to the terminal (drag, then copy with the terminal's shortcut). Fullscreen
-owns the mouse: drag to highlight, and `fullscreenCopyOnSelect` (default true)
-copies the selection; otherwise `Ctrl+X` copies it.
+`--tui-mode` is `fullscreen` (default) or `regular`. Fullscreen owns the mouse:
+drag to highlight, and `fullscreenCopyOnSelect` (default true) copies the
+selection; otherwise `Ctrl+X` copies it. To get the terminal's own scrollback
+and mouse selection back (drag, then copy with the terminal's shortcut), pass
+`--tui-mode regular` or set `"tuiMode": "regular"` in `settings.json`. An
+explicit `regular` in an existing settings file is kept.
 
 A new interactive session shows a startup header (version, compact key hints)
 and loaded resources (`SYSTEM.md` / `APPEND_SYSTEM.md`, `AGENTS.md` /
@@ -55,7 +57,7 @@ the version and key hints, hide the model scope and loaded resources).
 | `--offline` | Set `PIGO_OFFLINE=1` |
 | `--export <session.jsonl> [out.html]` | Export a session to HTML |
 | `--api-key` | In-process API key (not written to disk) |
-| `--tui-mode` | `regular` \| `fullscreen` |
+| `--tui-mode` | `fullscreen` (default) \| `regular` |
 | `--no-sandbox` | Do not wrap bash in the OS sandbox, and do not route tools into Docker |
 | `--approve`, `-a` / `--no-approve`, `-na` | Trust / skip project-local resources this run |
 | `--verbose` / `--version`, `-v` | |

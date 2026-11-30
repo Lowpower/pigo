@@ -502,12 +502,12 @@ func (c Config) MermaidMode() string {
 	}
 }
 
-// TuiMode is regular or fullscreen (default regular).
+// TuiMode is regular or fullscreen (default fullscreen).
 func (c Config) TuiMode() string {
-	if strings.EqualFold(strings.TrimSpace(c.TUIMode), "fullscreen") {
-		return "fullscreen"
+	if strings.EqualFold(strings.TrimSpace(c.TUIMode), "regular") {
+		return "regular"
 	}
-	return "regular"
+	return "fullscreen"
 }
 
 // FullscreenExit is transcript or resume-hint (default transcript).

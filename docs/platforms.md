@@ -30,9 +30,9 @@ writes the Windows clipboard with `powershell.exe Set-Clipboard`, reading
 UTF-8 from a temp file.
 
 Interactive mode needs a real TTY (Windows Terminal, conhost, or similar).
-Mouse copy: `--tui-mode regular` (default) leaves selection to the terminal;
-`fullscreen` uses the alternate screen (`fullscreenCopyOnSelect`,
-`Ctrl+X`).
+Mouse copy: `fullscreen` (default) uses the alternate screen
+(`fullscreenCopyOnSelect`, `Ctrl+X`); `--tui-mode regular` leaves selection to
+the terminal.
 
 ## Termux
 
@@ -65,7 +65,7 @@ OSC 8 hyperlinks and true color still follow the settings below.
 | `PIGO_HYPERLINKS` / `settings.terminal.hyperlinks` | `on` / `off` / `auto` | `auto` (on for a TTY) |
 | `PIGO_TRUE_COLOR` / `settings.terminal.trueColor` | `on` / `off` / `auto` | `auto` |
 | `PIGO_IMAGE_PROTOCOL` / `settings.terminal.images` | `kitty`, `iterm2`, `off`, `auto` | auto-detect (Herdr, Kitty, Ghostty, WezTerm, Warp → kitty; iTerm → iterm2) |
-| `--tui-mode` / `settings.tuiMode` | `regular` / `fullscreen` | `regular` |
+| `--tui-mode` / `settings.tuiMode` | `regular` / `fullscreen` | `fullscreen` |
 | `settings.terminal.showImages` | bool | TUI image display |
 | `settings.terminal.imageWidthCells` | int | 60 |
 | `PIGO_PROGRAM_STATUS` | `1` / `0` | unset (query the terminal) |
