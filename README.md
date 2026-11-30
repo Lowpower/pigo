@@ -127,4 +127,8 @@ go run ./cmd/pigo -p "hello"
 
 The Cloud Agent environment is described in [AGENTS.md](AGENTS.md).
 
-Inspired by [earendil-works/pi](https://github.com/earendil-works/pi).
+## Distribution
+
+The binary ships as a release archive, or via `go install`. `pigo update` replaces that archive.
+
+`pigo server` and `pigo client` are part of pigo. They use a Unix socket and the same RPC as `--mode rpc`. See [server](docs/server.md).
