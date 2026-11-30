@@ -1,9 +1,17 @@
 package tui
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,7 +19,6 @@ import (
 
 	"github.com/Lowpower/pigo/internal/agent"
 	"github.com/Lowpower/pigo/internal/ai"
-	"github.com/Lowpower/pigo/internal/config"
 )
 
 // 1×1 PNG (89 bytes).
@@ -398,16 +405,165 @@ func TestViewInlinesITermImage(t *testing.T) {
 	}
 }
 
-func TestKittyFallsBackForJPEG(t *testing.T) {
-	m := New(config.Config{Provider: "anthropic", Model: "claude-sonnet-4", Theme: "default"})
-	m.imgProto = protoKitty
-	raw := `{"content":[{"type":"image","data":"AAAA","mimeType":"image/jpeg"}]}`
-	m = send(m, agentEventMsg{agent.Event{Type: agent.EventToolEnd, ToolName: "read", Result: raw}})
-	view := m.View()
-	if strings.Contains(view, "\x1b_G") {
-		t.Fatalf("kitty cannot inline jpeg:\n%s", view)
+const webp1x1 = "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="
+
+func encodeTestImage(t *testing.T, mime string, w, h int) string {
+	t.Helper()
+	src := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			src.Set(x, y, color.RGBA{R: uint8(x * 3), G: uint8(y * 5), B: 200, A: 255})
+		}
 	}
-	if !strings.Contains(view, "[Image: [image/jpeg]]") {
-		t.Fatalf("missing jpeg fallback:\n%s", view)
+	var buf bytes.Buffer
+	var err error
+	switch mime {
+	case "image/jpeg":
+		err = jpeg.Encode(&buf, src, nil)
+	case "image/gif":
+		err = gif.Encode(&buf, src, nil)
+	default:
+		t.Fatalf("unsupported mime %s", mime)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+
+func kittyModel() Model {
+	m := New(testCfg())
+	m.imgProto = protoKitty
+	return m
+}
+
+func TestKittyEmbedsConvertedImages(t *testing.T) {
+	cases := []struct {
+		name, mime, data string
+		w, h             int
+	}{
+		{"jpeg", "image/jpeg", encodeTestImage(t, "image/jpeg", 80, 40), 80, 40},
+		{"gif", "image/gif", encodeTestImage(t, "image/gif", 80, 40), 80, 40},
+		{"webp", "image/webp", webp1x1, 1, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := kittyModel()
+			got := m.renderInlineImage(ai.ImageContent{Type: "image", Data: tc.data, MimeType: tc.mime})
+			cols, rows := kittyPlacement(tc.w, tc.h, m.kittyMaxCols(), m.cellWidthPx, m.cellHeightPx)
+			want := fmt.Sprintf("a=T,f=100,q=2,C=1,c=%d,r=%d", cols, rows)
+			if !strings.HasPrefix(got, "\x1b_G"+want+",") && !strings.HasPrefix(got, "\x1b_G"+want+";") {
+				t.Fatalf("want kitty params %q, got %.80q", want, got)
+			}
+			if strings.Contains(got, "[Image:") {
+				t.Fatalf("unexpected placeholder: %q", got)
+			}
+			if payload := kittyPayload(t, got); !strings.HasPrefix(payload, "iVBORw0KGgo") {
+				t.Fatalf("payload is not a PNG: %.20q", payload)
+			}
+		})
+	}
+}
+
+func kittyPayload(t *testing.T, seq string) string {
+	t.Helper()
+	var b strings.Builder
+	for _, part := range strings.Split(seq, "\x1b_G") {
+		_, data, ok := strings.Cut(strings.TrimSuffix(strings.TrimRight(part, "\n"), "\x1b\\"), ";")
+		if ok {
+			b.WriteString(data)
+		}
+	}
+	return b.String()
+}
+
+func TestKittyConvertsGIFFirstFrame(t *testing.T) {
+	red := color.RGBA{R: 255, A: 255}
+	blue := color.RGBA{B: 255, A: 255}
+	pal := color.Palette{red, blue}
+	frame := func(c uint8) *image.Paletted {
+		p := image.NewPaletted(image.Rect(0, 0, 8, 4), pal)
+		for i := range p.Pix {
+			p.Pix[i] = c
+		}
+		return p
+	}
+	var buf bytes.Buffer
+	if err := gif.EncodeAll(&buf, &gif.GIF{Image: []*image.Paletted{frame(0), frame(1)}, Delay: []int{5, 5}}); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := kittyPNG(ai.ImageContent{Type: "image", Data: base64.StdEncoding.EncodeToString(buf.Bytes()), MimeType: "image/gif"})
+	if !ok || got.MimeType != "image/png" {
+		t.Fatalf("convert failed: ok=%v mime=%q", ok, got.MimeType)
+	}
+	raw, err := decodeImageData(got.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, g, b, _ := decoded.At(0, 0).RGBA()
+	if r>>8 != 255 || g != 0 || b != 0 {
+		t.Fatalf("first pixel is not red: %d %d %d", r>>8, g, b)
+	}
+}
+
+func TestKittyPNGKeepsPNGUntouched(t *testing.T) {
+	in := ai.ImageContent{Type: "image", Data: "AAAA", MimeType: "image/png"}
+	got, ok := kittyPNG(in)
+	if !ok || got != in {
+		t.Fatalf("png changed: ok=%v %+v", ok, got)
+	}
+}
+
+func TestKittyFallsBackForUndecodableImage(t *testing.T) {
+	for _, mime := range []string{"image/jpeg", "image/gif", "image/webp", "image/tiff"} {
+		m := kittyModel()
+		got := m.renderInlineImage(ai.ImageContent{Type: "image", Data: "AAAA", MimeType: mime})
+		if strings.Contains(got, "\x1b_G") || !strings.Contains(got, "[Image: ["+mime+"]]") {
+			t.Fatalf("%s: want placeholder, got %q", mime, got)
+		}
+	}
+}
+
+func TestKittyConversionIsCached(t *testing.T) {
+	m := kittyModel()
+	img := ai.ImageContent{Type: "image", Data: encodeTestImage(t, "image/jpeg", 40, 20), MimeType: "image/jpeg"}
+	first := m.renderInlineImage(img)
+	if len(m.kittyPNGs) != 1 {
+		t.Fatalf("want 1 cached conversion, got %d", len(m.kittyPNGs))
+	}
+	if second := m.renderInlineImage(img); second != first || len(m.kittyPNGs) != 1 {
+		t.Fatal("second render differs or re-converted")
+	}
+	m.renderInlineImage(ai.ImageContent{Type: "image", Data: png1x1, MimeType: "image/png"})
+	if len(m.kittyPNGs) != 1 {
+		t.Fatalf("png must bypass the cache, got %d entries", len(m.kittyPNGs))
+	}
+	bad := ai.ImageContent{Type: "image", Data: "AAAA", MimeType: "image/jpeg"}
+	m.renderInlineImage(bad)
+	m.renderInlineImage(bad)
+	if len(m.kittyPNGs) != 2 {
+		t.Fatalf("failed conversion should be cached once, got %d entries", len(m.kittyPNGs))
+	}
+}
+
+func TestKittyRepeatedPlacementKeepsRows(t *testing.T) {
+	m := kittyModel()
+	img := ai.ImageContent{Type: "image", Data: encodeTestImage(t, "image/jpeg", 200, 100), MimeType: "image/jpeg"}
+	first := m.renderInlineImage(img)
+	second := m.renderInlineImage(img)
+	if first != second {
+		t.Fatal("placement differs between renders")
+	}
+	rows := regexp.MustCompile(`,r=(\d+)[;,]`).FindStringSubmatch(first)
+	if rows == nil {
+		t.Fatalf("missing r= in %.80q", first)
+	}
+	n, _ := strconv.Atoi(rows[1])
+	if n < 2 || strings.Count(second, "\n") != n-1 {
+		t.Fatalf("rows=%d, newlines=%d", n, strings.Count(second, "\n"))
 	}
 }

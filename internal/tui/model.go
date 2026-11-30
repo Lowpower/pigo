@@ -188,6 +188,7 @@ type Model struct {
 	copyFlashTree bool
 	copyFlashGen  int
 	imgProto      string
+	kittyPNGs     map[string]kittyConversion
 	termLinks     bool // Herdr: Markdown links use OSC 8 when hyperlinks are on
 	cellWidthPx   int
 	cellHeightPx  int
@@ -234,6 +235,7 @@ func New(cfg config.Config) Model {
 		editor:       newPromptEditor(),
 		keys:         keys.NewManager(config.DefaultConfigDir()),
 		imgProto:     cfg.ImageProtocol(caps.images),
+		kittyPNGs:    map[string]kittyConversion{},
 		termLinks:    caps.hyperlinks,
 		cellWidthPx:  kittyCellWidthPx,
 		cellHeightPx: kittyCellHeightPx,

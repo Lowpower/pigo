@@ -1,15 +1,24 @@
 package tui
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
 	"math"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"golang.org/x/image/webp"
 
 	"github.com/Lowpower/pigo/internal/ai"
 )
@@ -458,12 +467,59 @@ func normalizeImage(img ai.ImageContent) ai.ImageContent {
 	return img
 }
 
-func kittyCanInline(img ai.ImageContent) bool {
+// kittyPNG returns img as a PNG, the only format the Kitty protocol accepts.
+// PNG input is returned untouched. JPEG, GIF (first frame) and WebP are
+// decoded and re-encoded. ok is false when the data cannot be converted.
+func kittyPNG(img ai.ImageContent) (ai.ImageContent, bool) {
 	if baseMIME(img.MimeType) == "image/png" {
-		return true
+		return img, true
 	}
 	b, err := decodeImageData(img.Data)
-	return err == nil && sniffImageMIME(b) == "image/png"
+	if err != nil {
+		return ai.ImageContent{}, false
+	}
+	var decoded image.Image
+	switch sniffImageMIME(b) {
+	case "image/png":
+		return img, true
+	case "image/jpeg":
+		decoded, err = jpeg.Decode(bytes.NewReader(b))
+	case "image/gif":
+		decoded, err = gif.Decode(bytes.NewReader(b))
+	case "image/webp":
+		decoded, err = webp.Decode(bytes.NewReader(b))
+	default:
+		return ai.ImageContent{}, false
+	}
+	if err != nil {
+		return ai.ImageContent{}, false
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, decoded); err != nil {
+		return ai.ImageContent{}, false
+	}
+	return ai.ImageContent{Type: "image", Data: base64.StdEncoding.EncodeToString(buf.Bytes()), MimeType: "image/png"}, true
+}
+
+// kittyImage is kittyPNG with the result of each conversion kept on the
+// model, since the transcript is re-rendered on every frame.
+func (m Model) kittyImage(img ai.ImageContent) (ai.ImageContent, bool) {
+	if baseMIME(img.MimeType) == "image/png" || m.kittyPNGs == nil {
+		return kittyPNG(img)
+	}
+	sum := sha256.Sum256([]byte(img.Data))
+	key := hex.EncodeToString(sum[:])
+	if hit, ok := m.kittyPNGs[key]; ok {
+		return hit.img, hit.ok
+	}
+	converted, ok := kittyPNG(img)
+	m.kittyPNGs[key] = kittyConversion{img: converted, ok: ok}
+	return converted, ok
+}
+
+type kittyConversion struct {
+	img ai.ImageContent
+	ok  bool
 }
 
 // kittyMaxCols is imageWidthCells, narrowed to the terminal width minus two
@@ -486,9 +542,11 @@ func (m Model) renderInlineImage(img ai.ImageContent) string {
 	cells := m.cfg.ImageWidthCells()
 	switch m.imgProto {
 	case protoKitty:
-		if !kittyCanInline(img) {
+		pngImg, ok := m.kittyImage(img)
+		if !ok {
 			return imageFallback(img)
 		}
+		img = pngImg
 		cells = m.kittyMaxCols()
 		rows := 0
 		if b, err := decodeImageData(img.Data); err == nil {
