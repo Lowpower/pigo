@@ -22,7 +22,8 @@ const ToolDescription = "Run one JavaScript script (top-level await and return).
 	"await searchTools(), await describeTool(), and await describeNamespace() find tools that are not listed on this tool. " +
 	"text(), image(), console, store(), and load() keep output and small JSON values. " +
 	"models.getAvailableOfType(type) lists usable models. " +
-	"models.classify and models.generateImages resolve with stopReason \"error\" and errorMessage \"not implemented\". " +
+	"models.classify resolves with stopReason \"error\" and errorMessage \"not implemented\". " +
+	"await models.generateImages({provider, id}, {prompt}) resolves with { stopReason, images, errorMessage? }; pass an images block to image() to show it. " +
 	"A tool that declares an output schema resolves with its value on failure too."
 
 // Env is the session data one script runs against.
@@ -35,7 +36,9 @@ type Env struct {
 	ActiveSet bool
 	Exec      func(ctx context.Context, name string, args map[string]any) (value string, isError bool)
 	Models    func(typ, provider string) ([]ModelInfo, error)
-	Store     *Store
+	// GenerateImages runs models.generateImages. Nil leaves it not implemented.
+	GenerateImages func(ctx context.Context, args map[string]any) map[string]any
+	Store          *Store
 }
 
 // Result is what the script produced. Value is the return value.
@@ -221,7 +224,7 @@ func (r *runner) bridge(ctx context.Context, args []any) (string, error) {
 	case "describeNamespace":
 		return r.describeNamespace(body)
 	case "models":
-		return r.models(body)
+		return r.models(ctx, body)
 	default:
 		return "", fmt.Errorf("unknown script operation %q", op)
 	}
@@ -427,10 +430,18 @@ func (r *runner) describeNamespace(body map[string]any) (string, error) {
 	return okJSON(view)
 }
 
-func (r *runner) models(body map[string]any) (string, error) {
+func (r *runner) models(ctx context.Context, body map[string]any) (string, error) {
 	method, _ := body["method"].(string)
 	switch method {
-	case "classify", "generateImages":
+	case "generateImages":
+		if r.env.GenerateImages != nil {
+			return okJSON(r.env.GenerateImages(ctx, body))
+		}
+		return okJSON(map[string]string{
+			"stopReason":   "error",
+			"errorMessage": "not implemented",
+		})
+	case "classify":
 		return okJSON(map[string]string{
 			"stopReason":   "error",
 			"errorMessage": "not implemented",

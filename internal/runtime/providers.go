@@ -118,7 +118,7 @@ func (e *Engine) installProvider(h *ext.Host, id string, args map[string]any) {
 	}
 	e.mu.Unlock()
 
-	spec := parseProviderSpec(id, args)
+	spec := withBuiltinImageModels(parseProviderSpec(id, args))
 	if asBool(args["refreshModels"]) {
 		host := h
 		spec.RefreshModels = func(store models.CatalogStore) error {
@@ -229,10 +229,30 @@ func parseProviderSpec(id string, args map[string]any) models.ProviderSpec {
 	return spec
 }
 
+// withBuiltinImageModels keeps the provider's image models when a
+// registration lists no models. A listed set, typed or not, replaces every
+// type the provider had.
+func withBuiltinImageModels(spec models.ProviderSpec) models.ProviderSpec {
+	if len(spec.Models) > 0 {
+		return spec
+	}
+	prev, ok := models.LookupProvider(spec.ID)
+	if !ok {
+		return spec
+	}
+	for _, m := range prev.Models {
+		if m.ModelType() == "image" {
+			spec.Models = append(spec.Models, m)
+		}
+	}
+	return spec
+}
+
 func modelFromMap(provider string, m map[string]any) models.Model {
 	md := models.Model{
 		Provider: provider,
 		ID:       asString(m["id"]),
+		Type:     asString(m["type"]),
 		API:      asString(m["api"]),
 		BaseURL:  asString(m["baseUrl"]),
 	}

@@ -129,6 +129,9 @@ func (e *Engine) scriptEnv() codescript.Env {
 			return e.Tools.Execute(ctx, name, args)
 		},
 		Models: e.scriptModels,
+		GenerateImages: func(ctx context.Context, args map[string]any) map[string]any {
+			return e.doHostGenerateImages(ctx, args)
+		},
 	}
 }
 

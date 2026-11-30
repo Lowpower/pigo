@@ -502,6 +502,8 @@ func (e *Engine) HandleHostCall(h *ext.Host, name string, args map[string]any) m
 		return map[string]any{"models": modelsToAny(e.sessionModels(e.mergeVirtual(list)))}
 	case "model.classify":
 		return e.doHostClassify(args)
+	case "model.generateImages":
+		return e.doHostGenerateImages(context.Background(), args)
 	case "model.find":
 		provider := argString(args, "provider")
 		id := argString(args, "id")

@@ -265,6 +265,39 @@ func TestScriptModels(t *testing.T) {
 	}
 }
 
+func TestScriptGenerateImages(t *testing.T) {
+	var got map[string]any
+	res, err := Run(context.Background(), `
+		const out = await models.generateImages({provider:"openrouter", id:"pic"}, {prompt:"a cube"});
+		await image(out.images[0]);
+		return out.stopReason;
+	`, Env{
+		GenerateImages: func(_ context.Context, args map[string]any) map[string]any {
+			got = args
+			return map[string]any{
+				"stopReason": "stop",
+				"images":     []any{map[string]any{"type": "image", "data": png1x1, "mimeType": "image/png"}},
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Value != "stop" || len(res.Images) != 1 || res.Images[0].MimeType != "image/png" {
+		t.Fatalf("value %q images %+v", res.Value, res.Images)
+	}
+	ctx, _ := got["context"].(map[string]any)
+	model, _ := got["model"].(map[string]any)
+	if ctx["prompt"] != "a cube" || model["id"] != "pic" {
+		t.Fatalf("args = %#v", got)
+	}
+	t.Cleanup(func() {
+		for _, img := range res.Images {
+			_ = os.Remove(img.Path)
+		}
+	})
+}
+
 func TestScriptSearchTools(t *testing.T) {
 	res, err := Run(context.Background(), `const found = await searchTools("read", {limit: 1}); return found[0].name;`, Env{
 		Tools: []Tool{{Name: "read", Description: "read files"}, {Name: "bash", Description: "shell"}},

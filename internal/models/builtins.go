@@ -8,6 +8,7 @@ func init() {
 	}
 	appendOpenAIClassifier()
 	appendBuiltinClassifiers()
+	appendBuiltinImageModels()
 }
 
 // appendOpenAIClassifier adds the Decisions model next to the chat GPT-6 Luna row.
@@ -58,6 +59,24 @@ func appendBuiltinClassifiers() {
 		classifierModel("opencode", "jev-1.13", "Jev", "typesafe-system-one", "https://opencode.ai/inference/v1", 32000, nil),
 		classifierModel("opencode", "jev-1.13-free", "Jev", "typesafe-system-one", "https://opencode.ai/inference/v1", 32000, nil),
 	)
+}
+
+// DefaultImageProvider and DefaultImageModelID name the image model /image uses
+// when the caller does not pick one.
+const (
+	DefaultImageProvider = "openrouter"
+	DefaultImageModelID  = "google/gemini-2.5-flash-image"
+)
+
+// appendBuiltinImageModels lists OpenRouter image models. They share the
+// openrouter credentials and stay out of the chat catalog. Cost is dollars per
+// million tokens; the response's own cost wins when OpenRouter reports one.
+func appendBuiltinImageModels() {
+	appendProviderModels("openrouter", Model{
+		Provider: DefaultImageProvider, ID: DefaultImageModelID, Name: "Gemini 2.5 Flash Image",
+		Type: "image", API: "openrouter-images", BaseURL: "https://openrouter.ai/api/v1",
+		Input: []string{"text", "image"}, Cost: &Cost{Input: 0.3, Output: 30},
+	})
 }
 
 func classifierModel(provider, id, name, api, base string, window int, cost *Cost) Model {

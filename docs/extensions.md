@@ -254,8 +254,8 @@ tools). Idle `steer` with `triggerTurn:true` starts a turn.
 Model registry: `model.list` / `model.getAll`, `model.getAvailable`,
 `model.getAllModels`, `model.getAllAvailable`, `model.getModelsOfType`,
 `model.getModelOfType`, `model.getAvailableOfType`, `model.classify`,
-`model.find`, `model.hasConfiguredAuth`, `model.stream` / `model.streamSimple`
-(events via `host_event` `model.stream`), `model.complete`, `model.refresh`,
+`model.generateImages`, `model.find`, `model.hasConfiguredAuth`,
+`model.stream` / `model.streamSimple` (events via `host_event` `model.stream`), `model.complete`, `model.refresh`,
 `model.getApiKeyAndHeaders`, `model.getProviderAuth`,
 `model.getApiKeyForProvider` (these three return an error; credentials stay
 on the host), `model.isUsingOAuth`, `model.getProvider`,
@@ -269,7 +269,16 @@ use the `error` field for provider failures. Token usage is appended to the
 session as a `usage` entry with `kind` `classify`, including when answers
 fail after the service reports usage. OpenAI Decisions is hidden from
 `model.getAvailableOfType` while the stored OpenAI credential is ChatGPT
-OAuth; `--api-key` still lists it. Image generation is not this call.
+OAuth; `--api-key` still lists it.
+
+`model.generateImages` takes `provider` and `id` (or `model`) of an `image`
+model and a `prompt` (or `context` with `prompt` or `messages`). It resolves
+the provider credential the way chat does, so OpenRouter image models use the
+OpenRouter credential. It returns `stopReason` `stop` or `error`, `images`
+(`{type: "image", data, mimeType}` blocks), and `usage` when the service
+reported it. Usage is appended to the session as a `usage` entry with `kind`
+`generateImages`, including when the call fails after the service reports it.
+Omitting `provider` and `id` uses the default OpenRouter image model.
 
 Render / complete: `registerMessageRenderer`, `registerEntryRenderer`,
 `registerMarkdownTransformer`, `registerToolRenderer`,

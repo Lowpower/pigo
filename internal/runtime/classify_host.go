@@ -88,7 +88,7 @@ func (e *Engine) doHostClassify(args map[string]any) map[string]any {
 			StopReason: "error", ErrorMessage: fmt.Sprintf("no classifier %s/%s", provider, id),
 		})
 	}
-	cfg, source, err := classifyClient(e.Opts.AgentDir, provider)
+	cfg, source, err := providerClient(e.Opts.AgentDir, provider)
 	if err != nil {
 		return classifyMap(ai.ClassifyResult{
 			API: model.API, Provider: model.Provider, Model: model.ID, Answers: map[string]any{},
@@ -101,16 +101,7 @@ func (e *Engine) doHostClassify(args map[string]any) map[string]any {
 			StopReason: "error", ErrorMessage: "openai decisions requires an API key",
 		})
 	}
-	if spec, ok := models.LookupProvider(provider); ok && len(spec.Headers) > 0 {
-		merged := make(map[string]string, len(spec.Headers)+len(cfg.Headers))
-		for k, v := range spec.Headers {
-			merged[k] = v
-		}
-		for k, v := range cfg.Headers {
-			merged[k] = v
-		}
-		cfg.Headers = merged
-	}
+	cfg = withProviderHeaders(cfg, provider)
 	var images []ai.ClassifyImage
 	if raw, ok := args["images"].([]any); ok {
 		for _, item := range raw {
@@ -150,7 +141,26 @@ func classifyTarget(args map[string]any) (provider, id string) {
 	return provider, id
 }
 
-func classifyClient(agentDir, provider string) (ai.ClientConfig, string, error) {
+// withProviderHeaders puts the provider's default headers under the resolved
+// ones, so a credential header wins.
+func withProviderHeaders(cfg ai.ClientConfig, provider string) ai.ClientConfig {
+	spec, ok := models.LookupProvider(provider)
+	if !ok || len(spec.Headers) == 0 {
+		return cfg
+	}
+	merged := make(map[string]string, len(spec.Headers)+len(cfg.Headers))
+	for k, v := range spec.Headers {
+		merged[k] = v
+	}
+	for k, v := range cfg.Headers {
+		merged[k] = v
+	}
+	cfg.Headers = merged
+	return cfg
+}
+
+// providerClient resolves a provider's session credential the way chat does.
+func providerClient(agentDir, provider string) (ai.ClientConfig, string, error) {
 	p, ok := auth.Lookup(provider)
 	if !ok {
 		return ai.ClientConfig{}, "", fmt.Errorf("unknown provider %s", provider)
