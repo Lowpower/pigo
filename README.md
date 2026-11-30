@@ -127,10 +127,8 @@ go run ./cmd/pigo -p "hello"
 
 The Cloud Agent environment is described in [AGENTS.md](AGENTS.md).
 
-## Differences from pi
+## Distribution
 
-pigo is inspired by [earendil-works/pi](https://github.com/earendil-works/pi). Behaviour matches pi v1.3.0. Changes in later pi releases are not followed here. Gaps that are still open stay in their own issues.
+The binary ships as a release archive, or via `go install`. `pigo update` replaces that archive.
 
-pigo keeps [`pigo server` / `pigo client`](docs/server.md). pi 1.2.0 removed that experimental server and client.
-
-The binary is a Go release archive, or `go install`. There is no npm, Nix, or pi.dev installer. `pigo update` replaces that archive.
+`pigo server` and `pigo client` are part of pigo. They use a Unix socket and the same RPC as `--mode rpc`. See [server](docs/server.md).
