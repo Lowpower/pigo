@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"strings"
+
+	"github.com/Lowpower/pigo/internal/tools"
 )
 
 var errBadImage = errors.New("image data is not valid base64")
@@ -49,13 +51,8 @@ func parseDataURL(s string) (string, string, error) {
 }
 
 func checkImage(data, mime string) (string, string, error) {
-	mime = strings.ToLower(strings.TrimSpace(mime))
-	if mime == "image/jpg" {
-		mime = "image/jpeg"
-	}
-	switch mime {
-	case "image/png", "image/jpeg", "image/gif", "image/webp":
-	default:
+	mime, ok := tools.NormalizeImageMIME(mime)
+	if !ok {
 		return "", "", errBadImage
 	}
 	raw, err := decodeBase64(data)

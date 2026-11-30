@@ -238,31 +238,85 @@ func TestFitUserImagesAutoResizeOff(t *testing.T) {
 func TestNormalizeToolResultUsesProfile(t *testing.T) {
 	raw := toolImageResult(t, solidPNG(t, 40, 4))
 	width := 10
-	got := NormalizeToolResultImages(raw, true, &models.ImageResize{MaxWidth: &width})
-	if !strings.Contains(got, "resized from 40x4 to 10x1") {
-		t.Fatalf("tool result = %s", got)
+	got, err := NormalizeToolResultImages(raw, true, &models.ImageResize{MaxWidth: &width})
+	if err != nil || !strings.Contains(got, "resized from 40x4 to 10x1") {
+		t.Fatalf("tool result = %s, err = %v", got, err)
 	}
-	again := NormalizeToolResultImages(got, true, &models.ImageResize{MaxWidth: &width})
-	if again != got {
+	again, err := NormalizeToolResultImages(got, true, &models.ImageResize{MaxWidth: &width})
+	if err != nil || again != got {
 		t.Fatal("second pass rewrote an in-limit tool result")
 	}
 }
 
 func TestNormalizeToolResultNoProfileUses2000(t *testing.T) {
 	raw := toolImageResult(t, solidPNG(t, 2001, 10))
-	got := NormalizeToolResultImages(raw, true, nil)
-	if !strings.Contains(got, "resized from 2001x10 to 2000x") {
-		t.Fatalf("tool result = %s", got)
+	got, err := NormalizeToolResultImages(raw, true, nil)
+	if err != nil || !strings.Contains(got, "resized from 2001x10 to 2000x") {
+		t.Fatalf("tool result = %s, err = %v", got, err)
 	}
 }
 
 func TestNormalizeToolResultKeepsOriginalWhenMaxBytesImpossible(t *testing.T) {
 	raw := toolImageResult(t, solidPNG(t, 8, 8))
 	limit := 1
-	got := NormalizeToolResultImages(raw, true, &models.ImageResize{MaxBytes: &limit})
-	if got != raw {
-		t.Fatalf("tool result changed on failure:\n%s", got)
+	got, err := NormalizeToolResultImages(raw, true, &models.ImageResize{MaxBytes: &limit})
+	if err != nil || got != raw {
+		t.Fatalf("tool result changed on failure:\n%s\nerr = %v", got, err)
 	}
+}
+
+func TestNormalizeToolResultRejectsInvalidImages(t *testing.T) {
+	good := base64.StdEncoding.EncodeToString(solidPNG(t, 8, 8))
+	cases := map[string][]map[string]any{
+		"bad base64":  {{"type": "image", "data": "!!not-base64!!", "mimeType": "image/png"}},
+		"empty data":  {{"type": "image", "data": "", "mimeType": "image/png"}},
+		"tiff":        {{"type": "image", "data": good, "mimeType": "image/tiff"}},
+		"bmp":         {{"type": "image", "data": good, "mimeType": "image/bmp"}},
+		"empty mime":  {{"type": "image", "data": good}},
+		"valid + bad": {{"type": "image", "data": good, "mimeType": "image/png"}, {"type": "image", "data": "%%%", "mimeType": "image/png"}},
+		"text + tiff": {{"type": "text", "text": "x"}, {"type": "image", "data": good, "mimeType": "image/tiff"}},
+	}
+	for name, blocks := range cases {
+		for _, autoResize := range []bool{true, false} {
+			for shape, raw := range map[string]string{
+				"object": marshalJSON(t, map[string]any{"content": blocks}),
+				"array":  marshalJSON(t, blocks),
+			} {
+				got, err := NormalizeToolResultImages(raw, autoResize, nil)
+				if err == nil {
+					t.Fatalf("%s/%s/autoResize=%v: expected error, got %s", name, shape, autoResize, got)
+				}
+				if strings.Contains(err.Error(), good) {
+					t.Fatalf("error leaks image data: %v", err)
+				}
+			}
+		}
+	}
+}
+
+func TestNormalizeToolResultKeepsValidImageWithoutAutoResize(t *testing.T) {
+	raw := toolImageResult(t, solidPNG(t, 2001, 10))
+	got, err := NormalizeToolResultImages(raw, false, nil)
+	if err != nil || got != raw {
+		t.Fatalf("got %s, err = %v", got, err)
+	}
+	for _, mime := range []string{"image/jpg", "IMAGE/PNG", "image/gif", "image/webp"} {
+		blocks := marshalJSON(t, map[string]any{"content": []map[string]any{
+			{"type": "image", "data": base64.StdEncoding.EncodeToString([]byte("x")), "mimeType": mime},
+		}})
+		if _, err := NormalizeToolResultImages(blocks, false, nil); err != nil {
+			t.Fatalf("%s rejected: %v", mime, err)
+		}
+	}
+}
+
+func marshalJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func toolImageResult(t *testing.T, data []byte) string {

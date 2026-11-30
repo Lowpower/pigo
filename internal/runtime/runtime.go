@@ -1297,8 +1297,11 @@ func (e *Engine) Executor() agent.ToolExecutor {
 		if v, ok := post["isError"]; ok {
 			isErr = asBool(v)
 		}
-		result = tools.NormalizeToolResultImages(result, e.Opts.Config.AutoResize(), e.currentModel().ImageResize())
-		return result, isErr
+		normalized, imgErr := tools.NormalizeToolResultImages(result, e.Opts.Config.AutoResize(), e.currentModel().ImageResize())
+		if imgErr != nil {
+			return imgErr.Error(), true
+		}
+		return normalized, isErr
 	})
 }
 
