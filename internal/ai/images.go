@@ -53,10 +53,11 @@ func GenerateImages(ctx context.Context, model models.Model, prompt string, cfg 
 		return ImagesResult{}, err
 	}
 	req.Header.Set("content-type", "application/json")
-	for k, v := range cfg.Headers {
+	headers := imageHeaders(cfg, model)
+	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	if cfg.APIKey != "" && !hasAuthHeader(cfg.Headers) {
+	if cfg.APIKey != "" && !hasAuthHeader(headers) {
 		req.Header.Set("authorization", "Bearer "+cfg.APIKey)
 	}
 	client := cfg.HTTPClient
@@ -76,6 +77,20 @@ func GenerateImages(ctx context.Context, model models.Model, prompt string, cfg 
 		return ImagesResult{}, fmt.Errorf("openrouter images: %s: %s", resp.Status, bytes.TrimSpace(raw))
 	}
 	return parseOpenRouterImages(raw, model.Cost)
+}
+
+// imageHeaders layers credential headers, then models.json provider headers,
+// then the model's own headers. A non-empty value replaces the same name.
+func imageHeaders(cfg ClientConfig, model models.Model) map[string]string {
+	headers := make(map[string]string, len(cfg.Headers))
+	for k, v := range cfg.Headers {
+		headers[k] = v
+	}
+	if p, ok := models.UserJSONProviderByID(model.Provider); ok {
+		overlayHeaders(headers, p.Headers)
+	}
+	overlayHeaders(headers, model.Headers)
+	return headers
 }
 
 func parseOpenRouterImages(raw []byte, cost *models.Cost) (ImagesResult, error) {
