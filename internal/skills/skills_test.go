@@ -52,7 +52,7 @@ func TestDiscoverAndFormat(t *testing.T) {
 		t.Fatalf("skills = %+v", got)
 	}
 	xml := FormatForPrompt(got)
-	if !strings.Contains(xml, `name="summarize"`) || !strings.Contains(xml, "Summarize a file") {
+	if !strings.Contains(xml, "<name>summarize</name>") || !strings.Contains(xml, "<description>Summarize a file</description>") {
 		t.Fatalf("xml = %s", xml)
 	}
 	body, ok := ExpandCommand(got, "summarize", "README.md")
@@ -402,6 +402,30 @@ func TestDiscoverSkillStripsBOM(t *testing.T) {
 	}
 	if len(diags) != 1 || !strings.Contains(diags[0].Message, "malformed skill frontmatter") {
 		t.Fatalf("diagnostics = %+v", diags)
+	}
+}
+
+func TestFormatForPromptMatchesPiLayout(t *testing.T) {
+	got := FormatForPrompt([]Skill{
+		{Name: "demo", Description: `Use <b> & "quotes" it's`, FilePath: "/s/demo/SKILL.md"},
+		{Name: "off", Description: "hidden", FilePath: "/s/off/SKILL.md", DisableLLM: true},
+	}, "bash")
+	want := "The following skills provide specialized instructions for specific tasks.\n" +
+		"Use bash to load a skill's file when the task matches its description.\n" +
+		"When a skill file references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use that absolute path in tool commands.\n" +
+		"\n" +
+		"<available_skills>\n" +
+		"  <skill>\n" +
+		"    <name>demo</name>\n" +
+		"    <description>Use &lt;b&gt; &amp; &quot;quotes&quot; it&apos;s</description>\n" +
+		"    <location>/s/demo/SKILL.md</location>\n" +
+		"  </skill>\n" +
+		"</available_skills>"
+	if got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if FormatForPrompt([]Skill{{Name: "off", DisableLLM: true}}) != "" {
+		t.Fatal("catalog with no visible skills should be empty")
 	}
 }
 

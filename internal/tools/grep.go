@@ -31,6 +31,12 @@ type grepParams struct {
 
 func (grepTool) Name() string { return "grep" }
 
+func (grepTool) PromptSnippet() string {
+	return "Search file contents for patterns (respects .gitignore)"
+}
+
+func (grepTool) PromptGuidelines() []string { return nil }
+
 func (grepTool) Description() string {
 	return "Search file contents for a pattern. Respects .gitignore inside git repositories. Returns matching lines with file paths and line numbers."
 }

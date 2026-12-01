@@ -273,68 +273,167 @@ func TestSystemPromptPathsForStartup(t *testing.T) {
 	}
 }
 
-func TestCollectSectionsAreNamedAndOrdered(t *testing.T) {
+var testSnippets = map[string]string{
+	"read":  "Read file contents",
+	"bash":  "Execute bash commands (ls, grep, find, etc.)",
+	"write": "Create or overwrite files",
+	"grep":  "Search file contents for patterns (respects .gitignore)",
+}
+
+var testGuidelines = map[string][]string{
+	"read":  {"Use read to examine files instead of cat or sed."},
+	"bash":  {"You can inspect PIGO_* environment variables for current model and session details."},
+	"write": {"Use write only for new files or complete rewrites.", "Use read to examine files instead of cat or sed."},
+}
+
+func toolsNamed(names ...string) []ai.Tool {
+	out := make([]ai.Tool, len(names))
+	for i, n := range names {
+		out[i] = ai.Tool{Name: n, Description: "full " + n + " description"}
+	}
+	return out
+}
+
+func TestCollectDefaultPromptLayout(t *testing.T) {
 	cwd := t.TempDir()
-	if err := os.WriteFile(filepath.Join(cwd, "AGENTS.md"), []byte("Use tabs."), 0o644); err != nil {
+	if err := os.Mkdir(filepath.Join(cwd, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	got := Collect(Options{
-		Cwd:              cwd,
-		Custom:           "",
-		Append:           []string{"extra rules"},
-		Tools:            []ai.Tool{{Name: "read", Description: "read a file"}},
-		IncludeToolHints: true,
-		Skills:           []skills.Skill{{Name: "demo", Description: "Do the demo", FilePath: "/tmp/SKILL.md"}},
-	})
-	for _, name := range []string{SectionPreamble, SectionAppend, SectionTools, SectionProjectContext, SectionSkills, SectionCwd, SectionDate} {
-		if strings.TrimSpace(got.Get(name)) == "" {
-			t.Fatalf("missing section %s: %#v", name, got.Map())
+	agentsPath := filepath.Join(cwd, "AGENTS.md")
+	if err := os.WriteFile(agentsPath, []byte("Use tabs."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{
+		Cwd:            cwd,
+		Append:         []string{"extra rules"},
+		Tools:          toolsNamed("read", "custom", "bash", "write"),
+		ToolSnippets:   testSnippets,
+		ToolGuidelines: testGuidelines,
+		Skills:         []skills.Skill{{Name: "demo", Description: "Do the demo", FilePath: "/tmp/SKILL.md"}},
+		MCPServers:     "- docs: Search the docs",
+	}
+	got := Collect(opts)
+	want := map[string]string{
+		SectionPreamble: "You are an expert coding assistant operating inside pigo, a coding agent harness. " +
+			"You help users by reading files, executing commands, editing code, and writing new files.",
+		SectionTools: "<tools>\n" +
+			"- read: Read file contents\n" +
+			"- bash: Execute bash commands (ls, grep, find, etc.)\n" +
+			"- write: Create or overwrite files\n\n" +
+			"In addition to the tools above, you may have access to other custom tools depending on the project.\n" +
+			"</tools>",
+		SectionRules: "<rules>\n" +
+			"- Use bash for file operations like ls, rg, find\n" +
+			"- Use read to examine files instead of cat or sed.\n" +
+			"- You can inspect PIGO_* environment variables for current model and session details.\n" +
+			"- Use write only for new files or complete rewrites.\n" +
+			"- Be concise in your responses\n" +
+			"- Show file paths clearly when working with files\n" +
+			"</rules>",
+		SectionAddendum: "<addendum>\nextra rules\n</addendum>",
+		SectionProjectContext: "<project_context>\n" +
+			"Project-specific instructions and guidelines:\n\n" +
+			`<project_instructions path="` + agentsPath + `">` + "\nUse tabs.\n</project_instructions>\n" +
+			"</project_context>",
+		SectionSkills:     "<skills>\n" + skills.FormatForPrompt(opts.Skills, "read") + "\n</skills>",
+		SectionCwd:        "<cwd>\n" + cwd + "\n</cwd>",
+		SectionMCPServers: "<mcp_servers>\n- docs: Search the docs\n</mcp_servers>",
+	}
+	gotMap := got.Map()
+	if len(gotMap) != len(want) {
+		t.Fatalf("sections = %v", gotMap)
+	}
+	for name, text := range want {
+		if gotMap[name] != text {
+			t.Fatalf("section %s:\n%s\nwant:\n%s", name, gotMap[name], text)
 		}
 	}
-	text := got.Render()
-	if text != Build(Options{
-		Cwd:              cwd,
-		Append:           []string{"extra rules"},
-		Tools:            []ai.Tool{{Name: "read", Description: "read a file"}},
-		IncludeToolHints: true,
-		Skills:           []skills.Skill{{Name: "demo", Description: "Do the demo", FilePath: "/tmp/SKILL.md"}},
-	}) {
-		t.Fatal("Build and Collect.Render diverged")
+	order := []string{SectionPreamble, SectionTools, SectionRules, SectionAddendum, SectionProjectContext, SectionSkills, SectionCwd, SectionMCPServers}
+	parts := make([]string, len(order))
+	for i, name := range order {
+		parts[i] = want[name]
 	}
-	order := []string{SectionPreamble, SectionAppend, SectionTools, SectionProjectContext, SectionSkills, SectionCwd, SectionDate}
-	pos := -1
-	for _, name := range order {
-		i := strings.Index(text, got.Get(name))
-		if i < pos {
-			t.Fatalf("section %s out of order in:\n%s", name, text)
-		}
-		pos = i
+	if text := Build(opts); text != strings.Join(parts, "\n\n") {
+		t.Fatalf("render:\n%s", text)
 	}
-	custom := Collect(Options{
-		Custom:           "only custom",
-		Tools:            []ai.Tool{{Name: "read", Description: "read a file"}},
-		IncludeToolHints: true,
-	})
-	if custom.Get(SectionTools) != "" {
-		t.Fatalf("custom prompt should not grow a tools section: %q", custom.Get(SectionTools))
-	}
-	if !strings.Contains(custom.Render(), "only custom") {
-		t.Fatalf("render=%s", custom.Render())
+	if strings.Contains(got.Render(), "Current date") || got.Get(SectionDate) != "" || got.Get(SectionAppend) != "" {
+		t.Fatalf("legacy sections emitted: %v", gotMap)
 	}
 }
 
-func TestCollectIncludesGuidelinesAndSkipsHiddenToolList(t *testing.T) {
+func TestCollectToolsNoneAndShellFallbackRules(t *testing.T) {
+	none := Collect(Options{Tools: toolsNamed("custom")})
+	if !strings.HasPrefix(none.Get(SectionTools), "<tools>\n(none)\n\nIn addition to the tools above") {
+		t.Fatalf("tools = %q", none.Get(SectionTools))
+	}
+	if none.Get(SectionRules) != "<rules>\n- Be concise in your responses\n- Show file paths clearly when working with files\n</rules>" {
+		t.Fatalf("rules = %q", none.Get(SectionRules))
+	}
+	cases := []struct {
+		tools []string
+		want  string
+	}{
+		{[]string{"bash"}, "- Use bash for file operations like ls, rg, find\n"},
+		{[]string{"powershell"}, "- Use PowerShell for file operations like listing, searching, and finding files\n"},
+		{[]string{"bash", "powershell"}, "- Use bash or PowerShell for file operations like listing, searching, and finding files\n"},
+		{[]string{"bash", "grep"}, ""},
+	}
+	for _, c := range cases {
+		rules := Collect(Options{Tools: toolsNamed(c.tools...)}).Get(SectionRules)
+		if c.want == "" {
+			if strings.Contains(rules, "for file operations") {
+				t.Fatalf("%v: unexpected fallback rule in %q", c.tools, rules)
+			}
+			continue
+		}
+		if !strings.HasPrefix(rules, "<rules>\n"+c.want) {
+			t.Fatalf("%v: rules = %q", c.tools, rules)
+		}
+	}
+}
+
+func TestCollectOnlyDeclaredToolsContribute(t *testing.T) {
 	got := Collect(Options{
-		Tools: []ai.Tool{
-			{Name: "direct", Description: "direct tool"},
-		},
-		IncludeToolHints: true,
-		Guidelines:       "USE THE DIRECT TOOL",
-		Skills:           []skills.Skill{{Name: "demo", Description: "Do the demo", FilePath: "/tmp/SKILL.md"}},
+		Tools:          toolsNamed("bash"),
+		ToolSnippets:   testSnippets,
+		ToolGuidelines: testGuidelines,
 	})
 	text := got.Render()
-	if !strings.Contains(text, "USE THE DIRECT TOOL") || !strings.Contains(text, "direct tool") {
-		t.Fatalf("prompt=%s", text)
+	if strings.Contains(text, "- read:") || strings.Contains(text, "Use read to examine") {
+		t.Fatalf("undeclared read leaked into prompt:\n%s", text)
+	}
+	if strings.Contains(text, "full bash description") {
+		t.Fatalf("tools section should list snippets, not descriptions:\n%s", text)
+	}
+}
+
+func TestCollectCustomPromptSkipsToolsAndRules(t *testing.T) {
+	custom := Collect(Options{
+		Custom:         "only custom",
+		Cwd:            `C:\work\repo`,
+		Tools:          toolsNamed("read"),
+		ToolSnippets:   testSnippets,
+		ToolGuidelines: testGuidelines,
+	})
+	if custom.Get(SectionPreamble) != "only custom" {
+		t.Fatalf("preamble = %q", custom.Get(SectionPreamble))
+	}
+	if custom.Get(SectionTools) != "" || custom.Get(SectionRules) != "" {
+		t.Fatalf("custom prompt should not grow tools or rules: %v", custom.Map())
+	}
+	if custom.Get(SectionCwd) != "<cwd>\nC:/work/repo\n</cwd>" {
+		t.Fatalf("cwd = %q", custom.Get(SectionCwd))
+	}
+}
+
+func TestCollectIncludesGuidelines(t *testing.T) {
+	got := Collect(Options{
+		Tools:      toolsNamed("direct"),
+		Guidelines: "USE THE DIRECT TOOL",
+		Skills:     []skills.Skill{{Name: "demo", Description: "Do the demo", FilePath: "/tmp/SKILL.md"}},
+	})
+	if got.Get(SectionGuidelines) != "<guidelines>\nUSE THE DIRECT TOOL\n</guidelines>" {
+		t.Fatalf("guidelines = %q", got.Get(SectionGuidelines))
 	}
 	if got.Get(SectionSkills) != "" {
 		t.Fatalf("skills should be absent without read or bash: %q", got.Get(SectionSkills))
@@ -346,7 +445,7 @@ func TestBuildInjectsSkillsWithBashOnly(t *testing.T) {
 		Skills: []skills.Skill{{Name: "demo", Description: "Do the demo", FilePath: "/tmp/SKILL.md"}},
 		Tools:  []ai.Tool{{Name: "bash"}},
 	})
-	if !strings.Contains(got, "Use bash to load a skill") || !strings.Contains(got, `name="demo"`) {
+	if !strings.Contains(got, "Use bash to load a skill") || !strings.Contains(got, "<name>demo</name>") {
 		t.Fatalf("bash skills missing:\n%s", got)
 	}
 	none := Build(Options{
@@ -357,3 +456,4 @@ func TestBuildInjectsSkillsWithBashOnly(t *testing.T) {
 		t.Fatalf("skills leaked without read/bash:\n%s", none)
 	}
 }
+

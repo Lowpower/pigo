@@ -66,15 +66,20 @@ are patches: `sections` replaces a section by name (`null` removes it) and
 yields the current prompt and tools. `replace: true` discards earlier state.
 
 ```json
-{"type":"message","message":{"role":"system","content":"","sections":{"preamble":"You are an expert coding assistant in pigo.","cwd":"Current working directory: /project"},"toolsAdded":[{"name":"read","description":"read a file","parameters":{}}],"timestamp":1733234400000}}
+{"type":"message","message":{"role":"system","content":"","sections":{"preamble":"You are an expert coding assistant operating inside pigo, a coding agent harness. You help users by reading files, executing commands, editing code, and writing new files.","tools":"<tools>\n- read: Read file contents\n\nIn addition to the tools above, you may have access to other custom tools depending on the project.\n</tools>","cwd":"<cwd>\n/project\n</cwd>"},"toolsAdded":[{"name":"read","description":"read a file","parameters":{}}],"timestamp":1733234400000}}
 {"type":"message","message":{"role":"system","content":"","sections":{"skills":null},"toolsRemoved":[{"name":"write"}],"timestamp":1733234640000}}
 ```
 
-Section names pigo writes: `preamble`, `append`, `tools`, `mcp_servers`,
-`guidelines`, `project_context`, `skills`, `cwd`, `date`. Unknown names are
-kept in first-seen order. `mcp_servers` is one line per enabled MCP server.
-When it changes, pigo appends a system message and leaves earlier lines in
-place.
+Section names pigo writes, in render order: `preamble`, `tools`, `rules`,
+`addendum`, `guidelines`, `project_context`, `skills`, `cwd`, `mcp_servers`.
+Every section except `preamble` is stored wrapped in a tag of its own name
+(`<cwd>\n/project\n</cwd>`). Unknown names are kept in first-seen order.
+`mcp_servers` is one line per enabled MCP server. When it changes, pigo
+appends a system message and leaves earlier lines in place.
+
+Older sessions may also hold `append` (now `addendum`) and `date`, stored
+without tags. They replay in their original position. When such a session
+resumes, pigo writes a patch that sets both to `null`.
 
 A compaction entry may include `systemMessage`, a complete checkpoint (every
 current section and the full `toolsAdded` list). Replay starts from that

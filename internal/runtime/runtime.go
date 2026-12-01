@@ -286,24 +286,14 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	e.Tools = reg
 	e.Hosts = hosts
 	e.installActiveTools(e.selectedActiveNames())
-	sys := prompt.Build(prompt.Options{
-		Cwd:              opts.Cwd,
-		AgentDir:         opts.AgentDir,
-		Custom:           opts.SystemPrompt,
-		Append:           opts.AppendSystem,
-		NoContextFiles:   opts.NoContextFiles,
-		ProjectTrusted:   opts.ProjectTrusted,
-		Skills:           sk,
-		Tools:            e.durableTools(),
-		IncludeToolHints: true,
-	})
+	e.Skills = sk
+	sys := e.promptSections().Render()
 
 	kept, omitWarn := omitReplacedBuiltins(e.builtinExts, hosts)
 	e.builtinExts = kept
 	extWarn = append(extWarn, omitWarn...)
 	e.setExtLoadWarnings(extWarn)
 	e.setBugExtensions(hostPaths(hosts), extSpecs, rs)
-	e.Skills = sk
 	e.Templates = tpls
 	e.skillWarnings = skills.FormatWarnings(skillDiags)
 	e.promptTemplateWarnings = prompt.FormatWarnings(promptDiags)
@@ -710,18 +700,7 @@ func (e *Engine) applyProjectTrust(ctx context.Context) {
 			_ = trust.Open(e.Opts.AgentDir).Set(e.Opts.Cwd, true)
 		}
 		e.applyResolved(resolvePackageResources(ctx, e.Opts))
-		e.System = prompt.Build(prompt.Options{
-			Cwd: e.Opts.Cwd, AgentDir: e.Opts.AgentDir, Custom: e.Opts.SystemPrompt,
-			Append: e.Opts.AppendSystem, NoContextFiles: e.Opts.NoContextFiles,
-			ProjectTrusted: true, Skills: e.Skills, IncludeToolHints: true,
-		})
-		if e.Tools != nil {
-			e.System = prompt.Build(prompt.Options{
-				Cwd: e.Opts.Cwd, AgentDir: e.Opts.AgentDir, Custom: e.Opts.SystemPrompt,
-				Append: e.Opts.AppendSystem, NoContextFiles: e.Opts.NoContextFiles,
-				ProjectTrusted: true, Skills: e.Skills, Tools: e.Tools.AITools(), IncludeToolHints: true,
-			})
-		}
+		e.System = e.promptSections().Render()
 	case "no":
 		if asBool(res["remember"]) {
 			_ = trust.Open(e.Opts.AgentDir).Set(e.Opts.Cwd, false)

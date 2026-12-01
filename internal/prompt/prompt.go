@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/Lowpower/pigo/internal/ai"
 	"github.com/Lowpower/pigo/internal/skills"
@@ -12,20 +11,30 @@ import (
 
 // Options controls system prompt construction.
 type Options struct {
-	Cwd              string
-	AgentDir         string
-	Custom           string
-	Append           []string
-	NoContextFiles   bool
-	ProjectTrusted   bool
-	Skills           []skills.Skill
-	Tools            []ai.Tool
-	IncludeToolHints bool
+	Cwd            string
+	AgentDir       string
+	Custom         string
+	Append         []string
+	NoContextFiles bool
+	ProjectTrusted bool
+	Skills         []skills.Skill
+	// Tools are the declared tools, in order. Hidden tools must be left out.
+	Tools []ai.Tool
+	// ToolSnippets are one-line tool descriptions keyed by tool name. Only
+	// tools with a snippet are listed in the tools section.
+	ToolSnippets map[string]string
+	// ToolGuidelines are rule bullets keyed by tool name.
+	ToolGuidelines map[string][]string
 	// Guidelines is turn-only tool guidance. It is omitted when empty.
 	Guidelines string
 	// MCPServers is the mcp_servers section. Empty omits it.
 	MCPServers string
 }
+
+const defaultPreamble = "You are an expert coding assistant operating inside pigo, a coding agent harness. " +
+	"You help users by reading files, executing commands, editing code, and writing new files."
+
+const customToolsNote = "In addition to the tools above, you may have access to other custom tools depending on the project."
 
 // Build returns the system prompt.
 func Build(opts Options) string {
@@ -48,23 +57,12 @@ func Collect(opts Options) SectionSet {
 	if custom != "" {
 		s.Set(SectionPreamble, custom)
 	} else {
-		s.Set(SectionPreamble, "You are an expert coding assistant in pigo.\n"+
-			"Be concise. Prefer editing existing files over writing new ones. Use tools to inspect the repo before proposing changes.")
-		if opts.IncludeToolHints && len(opts.Tools) > 0 {
-			var b strings.Builder
-			b.WriteString("Available tools:\n")
-			for _, t := range opts.Tools {
-				b.WriteString("- ")
-				b.WriteString(t.Name)
-				b.WriteString(": ")
-				b.WriteString(t.Description)
-				b.WriteByte('\n')
-			}
-			s.Set(SectionTools, b.String())
-		}
+		s.Set(SectionPreamble, defaultPreamble)
+		s.setTagged(SectionTools, toolList(opts.Tools, opts.ToolSnippets))
+		s.setTagged(SectionRules, buildRules(opts.Tools, opts.ToolGuidelines))
 	}
 	if g := strings.TrimSpace(opts.Guidelines); g != "" {
-		s.Set(SectionGuidelines, g)
+		s.setTagged(SectionGuidelines, g)
 	}
 	var appends []string
 	for _, a := range appendParts {
@@ -74,24 +72,94 @@ func Collect(opts Options) SectionSet {
 		appends = append(appends, a)
 	}
 	if len(appends) > 0 {
-		s.Set(SectionAppend, strings.Join(appends, "\n"))
+		s.setTagged(SectionAddendum, strings.Join(appends, "\n"))
 	}
 	if !opts.NoContextFiles {
-		if ctx := loadContextFiles(opts.Cwd, opts.AgentDir, opts.ProjectTrusted); ctx != "" {
-			s.Set(SectionProjectContext, "<project_context>\n"+ctx+"\n</project_context>")
-		}
+		s.setTagged(SectionProjectContext, renderProjectContext(loadContextFiles(opts.Cwd, opts.AgentDir, opts.ProjectTrusted)))
 	}
 	if tool := skillFileReadTool(opts.Tools); tool != "" && len(opts.Skills) > 0 {
-		s.Set(SectionSkills, skills.FormatForPrompt(opts.Skills, tool))
+		s.setTagged(SectionSkills, strings.TrimSpace(skills.FormatForPrompt(opts.Skills, tool)))
 	}
 	if opts.Cwd != "" {
-		s.Set(SectionCwd, "Current working directory: "+opts.Cwd)
+		s.setTagged(SectionCwd, strings.ReplaceAll(opts.Cwd, `\`, "/"))
 	}
-	s.Set(SectionDate, "Current date: "+time.Now().Format("2006-01-02"))
 	if text := strings.TrimSpace(opts.MCPServers); text != "" {
-		s.Set(SectionMCPServers, text)
+		s.setTagged(SectionMCPServers, text)
 	}
 	return s
+}
+
+func toolList(tools []ai.Tool, snippets map[string]string) string {
+	var lines []string
+	for _, t := range tools {
+		if snippet := snippets[t.Name]; snippet != "" {
+			lines = append(lines, "- "+t.Name+": "+snippet)
+		}
+	}
+	list := "(none)"
+	if len(lines) > 0 {
+		list = strings.Join(lines, "\n")
+	}
+	return list + "\n\n" + customToolsNote
+}
+
+func buildRules(tools []ai.Tool, guidelines map[string][]string) string {
+	var rules []string
+	seen := map[string]bool{}
+	add := func(rule string) {
+		rule = strings.TrimSpace(rule)
+		if rule == "" || seen[rule] {
+			return
+		}
+		seen[rule] = true
+		rules = append(rules, rule)
+	}
+	have := map[string]bool{}
+	for _, t := range tools {
+		have[t.Name] = true
+	}
+	if (have["bash"] || have["powershell"]) && !have["grep"] && !have["find"] && !have["ls"] {
+		switch {
+		case have["bash"] && have["powershell"]:
+			add("Use bash or PowerShell for file operations like listing, searching, and finding files")
+		case have["powershell"]:
+			add("Use PowerShell for file operations like listing, searching, and finding files")
+		default:
+			add("Use bash for file operations like ls, rg, find")
+		}
+	}
+	for _, t := range tools {
+		for _, rule := range guidelines[t.Name] {
+			add(rule)
+		}
+	}
+	add("Be concise in your responses")
+	add("Show file paths clearly when working with files")
+	var b strings.Builder
+	for i, rule := range rules {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString("- ")
+		b.WriteString(rule)
+	}
+	return b.String()
+}
+
+type contextFile struct {
+	path    string
+	content string
+}
+
+func renderProjectContext(files []contextFile) string {
+	if len(files) == 0 {
+		return ""
+	}
+	parts := []string{"Project-specific instructions and guidelines:"}
+	for _, f := range files {
+		parts = append(parts, `<project_instructions path="`+f.path+`">`+"\n"+f.content+"\n</project_instructions>")
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 func skillFileReadTool(tools []ai.Tool) string {
@@ -204,16 +272,16 @@ func readPromptFile(path string) string {
 	return strings.TrimRight(string(b), "\n")
 }
 
-func loadContextFiles(cwd, agentDir string, trusted bool) string {
-	var chunks []string
+func loadContextFiles(cwd, agentDir string, trusted bool) []contextFile {
+	var files []contextFile
 	for _, p := range ContextFilePaths(cwd, agentDir, trusted) {
 		b, err := os.ReadFile(p)
 		if err != nil {
 			continue
 		}
-		chunks = append(chunks, "# "+p+"\n"+string(b))
+		files = append(files, contextFile{path: p, content: string(b)})
 	}
-	return strings.Join(chunks, "\n\n")
+	return files
 }
 
 func firstExisting(dir string, names ...string) string {

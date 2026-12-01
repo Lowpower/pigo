@@ -22,6 +22,10 @@ type lsParams struct {
 
 func (listTool) Name() string { return "ls" }
 
+func (listTool) PromptSnippet() string { return "List directory contents" }
+
+func (listTool) PromptGuidelines() []string { return nil }
+
 func (listTool) Description() string {
 	return "List directory contents, sorted alphabetically, with a '/' suffix for directories. Includes dotfiles."
 }

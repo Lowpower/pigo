@@ -24,6 +24,10 @@ type findParams struct {
 
 func (findTool) Name() string { return "find" }
 
+func (findTool) PromptSnippet() string { return "Find files by glob pattern (respects .gitignore)" }
+
+func (findTool) PromptGuidelines() []string { return nil }
+
 func (findTool) Description() string {
 	return "Search for files by glob pattern. Respects .gitignore. Returns matching file paths relative to the search directory."
 }

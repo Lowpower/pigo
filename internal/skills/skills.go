@@ -308,35 +308,49 @@ func frontmatterValue(n *yaml.Node) (string, error) {
 	}
 }
 
-// FormatForPrompt renders the <available_skills> XML block.
+// FormatForPrompt renders the skill catalog for the system prompt: a short
+// instruction followed by the <available_skills> XML block. It returns "" when
+// no skill may be invoked by the model.
 // fileReadTool is "read" (default) or "bash".
 func FormatForPrompt(skills []Skill, fileReadTool ...string) string {
 	tool := "read"
 	if len(fileReadTool) > 0 && fileReadTool[0] != "" {
 		tool = fileReadTool[0]
 	}
-	var b strings.Builder
-	if tool == "bash" {
-		b.WriteString("Use bash to load a skill's file when the task matches its description.\n")
-	} else {
-		b.WriteString("Use the read tool to load a skill's file when the task matches its description.\n")
-	}
-	b.WriteString("<available_skills>\n")
+	var visible []Skill
 	for _, s := range skills {
-		if s.DisableLLM {
-			continue
+		if !s.DisableLLM {
+			visible = append(visible, s)
 		}
-		b.WriteString(`<skill name="`)
-		b.WriteString(s.Name)
-		b.WriteString(`" location="`)
-		b.WriteString(s.FilePath)
-		b.WriteString(`">`)
-		b.WriteString(s.Description)
-		b.WriteString("</skill>\n")
 	}
-	b.WriteString("</available_skills>")
-	return b.String()
+	if len(visible) == 0 {
+		return ""
+	}
+	load := "Use the read tool to load a skill's file when the task matches its description."
+	if tool == "bash" {
+		load = "Use bash to load a skill's file when the task matches its description."
+	}
+	lines := []string{
+		"The following skills provide specialized instructions for specific tasks.",
+		load,
+		"When a skill file references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use that absolute path in tool commands.",
+		"",
+		"<available_skills>",
+	}
+	for _, s := range visible {
+		lines = append(lines,
+			"  <skill>",
+			"    <name>"+xmlEscaper.Replace(s.Name)+"</name>",
+			"    <description>"+xmlEscaper.Replace(s.Description)+"</description>",
+			"    <location>"+xmlEscaper.Replace(s.FilePath)+"</location>",
+			"  </skill>",
+		)
+	}
+	lines = append(lines, "</available_skills>")
+	return strings.Join(lines, "\n")
 }
+
+var xmlEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
 
 // ExpandCommand turns `/skill:name args` into the XML payload injected into the prompt.
 func ExpandCommand(skills []Skill, name, args string) (string, bool) {

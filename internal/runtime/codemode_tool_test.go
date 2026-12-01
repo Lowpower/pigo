@@ -53,8 +53,12 @@ func TestCodemodeScriptCallsBash(t *testing.T) {
 	if !strings.Contains(tool.Description(), "await searchTools()") || strings.Contains(tool.Description(), "pi.dev") {
 		t.Fatal(tool.Description())
 	}
-	if !strings.Contains(e.System, "await searchTools()") {
-		t.Fatal("system prompt omitted the codemode description")
+	if !strings.Contains(e.System, "- codemode: Run JavaScript that calls other tools") ||
+		!strings.Contains(e.System, "- Use codemode to batch independent tool calls") {
+		t.Fatalf("system prompt omitted the codemode snippet or guideline:\n%s", e.System)
+	}
+	if strings.Contains(e.System, "await searchTools()") {
+		t.Fatal("system prompt should list the codemode snippet, not its description")
 	}
 	out, isErr := tool.Execute(ctx, map[string]any{
 		"code": `const r = await tools.bash({command:"printf hi"}); return r.output`,
@@ -223,6 +227,27 @@ func TestReplayToolsDropHiddenNamesInOnlyMode(t *testing.T) {
 	})
 	if len(got) != 1 || got[0].Name != "codemode" {
 		t.Fatalf("%v", got)
+	}
+}
+
+func TestOnlyModePromptListsCodemodeAlone(t *testing.T) {
+	e, err := New(context.Background(), Options{
+		Cwd:          t.TempDir(),
+		AgentDir:     t.TempDir(),
+		NoExtensions: true,
+		ToolAllow:    []string{"codemode", "bash", "read"},
+		Config:       config.Config{Codemode: config.CodemodeSettings{Mode: "only"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if !strings.Contains(e.System, "<tools>\n- codemode: Run JavaScript that calls other tools\n\n") {
+		t.Fatalf("tools section:\n%s", e.System)
+	}
+	if strings.Contains(e.System, "- bash:") || strings.Contains(e.System, "- read:") ||
+		strings.Contains(e.System, "PIGO_*") || strings.Contains(e.System, "Use read to examine") {
+		t.Fatalf("hidden tools leaked into tools or rules:\n%s", e.System)
 	}
 }
 

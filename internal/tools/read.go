@@ -32,6 +32,12 @@ type readParams struct {
 
 func (t readTool) Name() string { return "read" }
 
+func (readTool) PromptSnippet() string { return "Read file contents" }
+
+func (readTool) PromptGuidelines() []string {
+	return []string{"Use read to examine files instead of cat or sed."}
+}
+
 func (readTool) Description() string {
 	return fmt.Sprintf("Read the contents of a file. Supports text files and images (jpg, png, gif, webp, bmp). Images are sent as attachments. For text files, output is truncated to %d lines or %dKB (whichever is hit first). Use offset (1-indexed) and limit to page through them.", DefaultMaxLines, DefaultMaxBytes/1024)
 }

@@ -8,14 +8,22 @@ import (
 // Section names written into session system messages. Order is the render order.
 const (
 	SectionPreamble       = "preamble"
-	SectionAppend         = "append"
 	SectionTools          = "tools"
-	SectionMCPServers     = "mcp_servers"
+	SectionRules          = "rules"
+	SectionAddendum       = "addendum"
 	SectionGuidelines     = "guidelines"
 	SectionProjectContext = "project_context"
 	SectionSkills         = "skills"
 	SectionCwd            = "cwd"
-	SectionDate           = "date"
+	SectionMCPServers     = "mcp_servers"
+)
+
+// Legacy section names that older sessions wrote. Collect no longer emits
+// them, but they stay known so old sessions replay in their original order
+// and a resumed session removes them instead of carrying them forward.
+const (
+	SectionAppend = "append"
+	SectionDate   = "date"
 )
 
 // SectionOrder is the stable order for known sections. Unknown names follow it.
@@ -23,11 +31,13 @@ var SectionOrder = []string{
 	SectionPreamble,
 	SectionAppend,
 	SectionTools,
-	SectionMCPServers,
+	SectionRules,
+	SectionAddendum,
 	SectionGuidelines,
 	SectionProjectContext,
 	SectionSkills,
 	SectionCwd,
+	SectionMCPServers,
 	SectionDate,
 }
 
@@ -61,6 +71,16 @@ func (s *SectionSet) Set(name, text string) {
 		s.text = map[string]string{}
 	}
 	s.text[name] = text
+}
+
+// setTagged sets a section wrapped in a tag of the same name, so the model
+// can match a later update to it. Blank text removes it.
+func (s *SectionSet) setTagged(name, text string) {
+	if strings.TrimSpace(text) == "" {
+		s.Set(name, "")
+		return
+	}
+	s.Set(name, "<"+name+">\n"+text+"\n</"+name+">")
 }
 
 // Map returns a copy of the section texts.
