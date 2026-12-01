@@ -28,6 +28,14 @@ type OutputSchemer interface {
 	OutputSchema() map[string]any
 }
 
+// PromptContributor is a tool that adds a one-line snippet to the system
+// prompt tools section and bullets to its rules section. Tools without a
+// snippet are not listed there.
+type PromptContributor interface {
+	PromptSnippet() string
+	PromptGuidelines() []string
+}
+
 // Registry holds a set of tools in a stable order.
 type Registry struct {
 	mu     sync.RWMutex
@@ -109,6 +117,26 @@ func (r *Registry) AIToolsNamed(names []string) []ai.Tool {
 		}
 	}
 	return defsOf(kept)
+}
+
+// PromptContributions returns the prompt snippets and guidelines of the
+// registered tools that implement PromptContributor, keyed by tool name.
+func (r *Registry) PromptContributions() (map[string]string, map[string][]string) {
+	snippets := map[string]string{}
+	guidelines := map[string][]string{}
+	for _, t := range r.List() {
+		c, ok := t.(PromptContributor)
+		if !ok {
+			continue
+		}
+		if s := c.PromptSnippet(); s != "" {
+			snippets[t.Name()] = s
+		}
+		if g := c.PromptGuidelines(); len(g) > 0 {
+			guidelines[t.Name()] = append([]string(nil), g...)
+		}
+	}
+	return snippets, guidelines
 }
 
 // List returns tools in registration order.

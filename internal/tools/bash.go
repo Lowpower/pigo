@@ -21,6 +21,12 @@ type bashParams struct {
 
 func (t bashTool) Name() string { return "bash" }
 
+func (bashTool) PromptSnippet() string { return "Execute bash commands (ls, grep, find, etc.)" }
+
+func (bashTool) PromptGuidelines() []string { return []string{shellEnvGuideline} }
+
+const shellEnvGuideline = "You can inspect PIGO_* environment variables for current model and session details."
+
 func (bashTool) Description() string {
 	return fmt.Sprintf("Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last %d lines or %dKB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.", DefaultMaxLines, DefaultMaxBytes/1024)
 }

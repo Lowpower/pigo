@@ -19,6 +19,12 @@ type writeParams struct {
 
 func (writeTool) Name() string { return "write" }
 
+func (writeTool) PromptSnippet() string { return "Create or overwrite files" }
+
+func (writeTool) PromptGuidelines() []string {
+	return []string{"Use write only for new files or complete rewrites."}
+}
+
 func (writeTool) Description() string {
 	return "Write content to a file, creating it (and parent directories) or overwriting it if it exists."
 }

@@ -23,6 +23,10 @@ type powershellParams struct {
 
 func (powershellTool) Name() string { return "powershell" }
 
+func (powershellTool) PromptSnippet() string { return "Execute PowerShell commands" }
+
+func (powershellTool) PromptGuidelines() []string { return []string{shellEnvGuideline} }
+
 func (powershellTool) Description() string {
 	return fmt.Sprintf("Execute a PowerShell command in the current working directory. Returns stdout and stderr. Output is truncated to last %d lines or %dKB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.", DefaultMaxLines, DefaultMaxBytes/1024)
 }

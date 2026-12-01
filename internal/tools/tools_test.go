@@ -164,6 +164,35 @@ func TestEditRejectsNonUnique(t *testing.T) {
 	}
 }
 
+func TestBuiltinPromptContributions(t *testing.T) {
+	snippets, guidelines := Default().PromptContributions()
+	want := map[string]string{
+		"read":  "Read file contents",
+		"bash":  "Execute bash commands (ls, grep, find, etc.)",
+		"edit":  "Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
+		"write": "Create or overwrite files",
+		"grep":  "Search file contents for patterns (respects .gitignore)",
+		"find":  "Find files by glob pattern (respects .gitignore)",
+		"ls":    "List directory contents",
+	}
+	for name, snippet := range want {
+		if snippets[name] != snippet {
+			t.Fatalf("%s snippet = %q, want %q", name, snippets[name], snippet)
+		}
+	}
+	if len(guidelines["edit"]) != 4 || len(guidelines["read"]) != 1 || len(guidelines["write"]) != 1 {
+		t.Fatalf("guidelines = %#v", guidelines)
+	}
+	if g := guidelines["bash"]; len(g) != 1 || !strings.Contains(g[0], "PIGO_*") {
+		t.Fatalf("bash guidelines = %#v", g)
+	}
+	for _, name := range []string{"grep", "find", "ls"} {
+		if _, ok := guidelines[name]; ok {
+			t.Fatalf("%s should have no guidelines", name)
+		}
+	}
+}
+
 func TestListFindGrep(t *testing.T) {
 	dir := t.TempDir()
 	mustWrite(t, filepath.Join(dir, "a.go"), "package a\nfunc Foo() {}\n")
