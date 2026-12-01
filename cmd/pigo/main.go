@@ -370,7 +370,7 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 		appendSystem = append(appendSystem, resolvePromptInput(s))
 	}
 
-	cliProvider, cliModel, err := resolveRootModel(agentDir, &cfg, f.provider, f.model, f.apiKey != "")
+	cliProvider, cliModel, err := resolveRootModel(agentDir, &cfg, f.provider, f.model, f.apiKey != "", f.thinking, cmd.ErrOrStderr())
 	if err != nil {
 		if apiKeyProvider != "" {
 			auth.ClearProcessAPIKey(apiKeyProvider)
@@ -553,8 +553,9 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 }
 
 // resolveRootModel turns --model into one provider and id before startup.
-// A miss leaves the historical synthetic id. Several providers is an error.
-func resolveRootModel(agentDir string, cfg *config.Config, providerFlag, modelFlag string, inlineAPIKey bool) (string, string, error) {
+// A catalog miss with a known provider keeps that custom id and warns.
+// Several providers, an unknown provider, or a miss that names no provider is an error.
+func resolveRootModel(agentDir string, cfg *config.Config, providerFlag, modelFlag string, inlineAPIKey bool, thinkingFlag string, stderr io.Writer) (string, string, error) {
 	cliProvider := providerFlag
 	if strings.TrimSpace(modelFlag) == "" {
 		return cliProvider, "", nil
@@ -569,16 +570,31 @@ func resolveRootModel(agentDir string, cfg *config.Config, providerFlag, modelFl
 		return "", "", err
 	}
 	if !res.Found {
-		p, id, _ := models.ParseSpec(modelFlag)
-		if cliProvider == "" {
-			cliProvider = p
+		if res.Custom == nil {
+			return "", "", fmt.Errorf("Model %q not found. Use --list-models to see available models.", strings.TrimSpace(modelFlag)) //nolint:revive,staticcheck // pi CLI text
 		}
-		return cliProvider, id, nil
+		id := res.Custom.ModelID
+		if strings.TrimSpace(thinkingFlag) != "" {
+			id = res.Custom.ModelText
+		} else if res.Custom.Thinking != "" {
+			cfg.Thinking = res.Custom.Thinking
+		}
+		if stderr != nil {
+			fmt.Fprintf(stderr, "Warning: Model %q not found for provider %q. Using custom model id.\n", id, res.Custom.Provider)
+		}
+		cfg.Provider = res.Custom.Provider
+		cfg.DefaultProvider = res.Custom.Provider
+		cfg.Model = id
+		cfg.DefaultModel = id
+		return res.Custom.Provider, id, nil
 	}
 	cfg.Provider = res.Model.Provider
 	cfg.DefaultProvider = res.Model.Provider
 	cfg.Model = res.Model.ID
 	cfg.DefaultModel = res.Model.ID
+	if strings.TrimSpace(thinkingFlag) == "" && res.Thinking != "" {
+		cfg.Thinking = res.Thinking
+	}
 	return res.Model.Provider, res.Model.ID, nil
 }
 
