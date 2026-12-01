@@ -66,7 +66,6 @@ func (f ToolFunc) Execute(ctx context.Context, call ToolCall) (string, bool) {
 type Config struct {
 	Model           string
 	ToolExecution   string // Sequential | Parallel (default Parallel)
-	MaxTurns        int    // safety cap (default 16)
 	Thinking        string // thinking level; forwarded to the provider
 	ThinkingDisplay string // summarized|omitted; empty uses summarized
 	// Steering is polled after every turn. Returned user messages are injected
@@ -112,13 +111,9 @@ type Config struct {
 }
 
 // Run drives the agent loop and returns a stream of AgentEvents. The loop runs
-// turns until the model stops requesting tools (or MaxTurns is reached).
-// reqCtx.Messages seed the transcript; exec runs tool calls (may be nil if no
-// tools are offered).
+// turns until the model stops requesting tools. reqCtx.Messages seed the
+// transcript; exec runs tool calls (may be nil if no tools are offered).
 func Run(ctx context.Context, sf ai.StreamFn, reqCtx ai.Context, exec ToolExecutor, cfg Config) *Stream {
-	if cfg.MaxTurns <= 0 {
-		cfg.MaxTurns = 16
-	}
 	if cfg.ToolExecution == "" {
 		cfg.ToolExecution = Parallel
 	}
@@ -160,7 +155,7 @@ func runLoop(ctx context.Context, sf ai.StreamFn, reqCtx ai.Context, exec ToolEx
 	}
 
 	firstTurn := true
-	for turn := 0; turn < cfg.MaxTurns; turn++ {
+	for turn := 0; ; turn++ {
 		turnCtx, turnSpan := telemetry.Start(ctx, "pigo.turn")
 		turnSpan.SetAttribute("pigo.turn.index", turn)
 		outcome := turnContinue

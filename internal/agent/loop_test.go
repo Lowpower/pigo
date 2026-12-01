@@ -108,6 +108,53 @@ func TestLoopMultiTurnToolCycle(t *testing.T) {
 	}
 }
 
+func TestLoopContinuesPastFormerSixteenTurnCap(t *testing.T) {
+	const toolTurns = 20
+	msgs := make([]*ai.AssistantMessage, 0, toolTurns+1)
+	for i := 0; i < toolTurns; i++ {
+		msgs = append(msgs, toolCallMessage(fmt.Sprintf("tc%d", i+1), "read", map[string]any{"n": i}))
+	}
+	msgs = append(msgs, textMessage("Done."))
+
+	var requests int32
+	scripted := scriptedProvider(msgs...)
+	provider := func(ctx context.Context, c ai.Context, o ai.Options) (*ai.EventStream, error) {
+		atomic.AddInt32(&requests, 1)
+		return scripted(ctx, c, o)
+	}
+	var execs int32
+	exec := ToolFunc(func(_ context.Context, _ ToolCall) (string, bool) {
+		atomic.AddInt32(&execs, 1)
+		return "ok", false
+	})
+
+	events := Run(context.Background(), provider, ai.Context{Messages: []ai.Message{{Role: ai.RoleUser, Content: "go"}}}, exec, Config{Model: "test"}).Collect()
+
+	if got := atomic.LoadInt32(&requests); got != toolTurns+1 {
+		t.Fatalf("model requests = %d, want %d", got, toolTurns+1)
+	}
+	if got := atomic.LoadInt32(&execs); got != int32(toolTurns) {
+		t.Fatalf("tool executions = %d, want %d", got, toolTurns)
+	}
+	if got := countType(events, EventAgentEnd); got != 1 {
+		t.Fatalf("agent_end count = %d, want 1", got)
+	}
+	last := events[len(events)-1]
+	if last.Type != EventAgentEnd {
+		t.Fatalf("last event = %q, want agent_end", last.Type)
+	}
+	if len(last.Messages) == 0 {
+		t.Fatal("agent_end transcript is empty")
+	}
+	end := last.Messages[len(last.Messages)-1]
+	if end.Role != RoleAssistant {
+		t.Fatalf("transcript ended on %q, want assistant", end.Role)
+	}
+	if end.Assistant == nil || end.Assistant.Text() != "Done." {
+		t.Fatalf("final assistant text = %q, want Done.", end.Text)
+	}
+}
+
 func TestLoopParallelToolExecutionSourceOrder(t *testing.T) {
 	twoCalls := &ai.AssistantMessage{
 		Role:       ai.RoleAssistant,
@@ -383,10 +430,11 @@ func TestLoopInjectsSteeringBeforeNextLLMCall(t *testing.T) {
 	exec := ToolFunc(func(_ context.Context, _ ToolCall) (string, bool) { return "ok", false })
 	steered := int32(0)
 	cfg := Config{Model: "test", Steering: func() []ai.Message {
-		if atomic.AddInt32(&steered, 1) == 1 {
-			return nil // after first turn setup
+		// Drained once before the first turn, then after each turn. Inject once.
+		if atomic.AddInt32(&steered, 1) == 2 {
+			return []ai.Message{{Role: ai.RoleUser, Content: "steer now"}}
 		}
-		return []ai.Message{{Role: ai.RoleUser, Content: "steer now"}}
+		return nil
 	}}
 	Run(context.Background(), provider, ai.Context{Messages: []ai.Message{{Role: ai.RoleUser, Content: "go"}}}, exec, cfg).Collect()
 	found := false
