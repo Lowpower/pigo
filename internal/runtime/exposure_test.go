@@ -119,8 +119,8 @@ func TestExtensionExposureFiltersModelTools(t *testing.T) {
 	if strings.Contains(e.System, "hidden tool") || strings.Contains(e.System, "code only") || strings.Contains(e.System, "deferred tool") {
 		t.Fatalf("hidden tools leaked into prompt:\n%s", e.System)
 	}
-	if !strings.Contains(e.System, "direct tool") || !strings.Contains(e.System, "model only") || !strings.Contains(e.System, "old tool") {
-		t.Fatalf("visible tools missing:\n%s", e.System)
+	if !strings.Contains(e.System, "<tools>\n(none)\n") {
+		t.Fatalf("extension tools without a snippet should not be listed:\n%s", e.System)
 	}
 	e.Skills = []skills.Skill{{Name: "demo", Description: "Do the demo", FilePath: "/tmp/SKILL.md"}}
 	e.rebuildSystemPrompt()

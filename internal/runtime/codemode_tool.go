@@ -21,6 +21,12 @@ type codeTool struct {
 
 func (codeTool) Name() string { return "codemode" }
 
+func (codeTool) PromptSnippet() string { return "Run JavaScript that calls other tools" }
+
+func (codeTool) PromptGuidelines() []string {
+	return []string{"Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls."}
+}
+
 func (codeTool) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",

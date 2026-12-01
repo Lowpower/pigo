@@ -8,20 +8,24 @@ import (
 
 func (e *Engine) promptSections() prompt.SectionSet {
 	var toolDefs []ai.Tool
+	var snippets map[string]string
+	var guidelines map[string][]string
 	if e.Tools != nil {
 		toolDefs = e.durableTools()
+		snippets, guidelines = e.Tools.PromptContributions()
 	}
 	return prompt.Collect(prompt.Options{
-		Cwd:              e.Opts.Cwd,
-		AgentDir:         e.Opts.AgentDir,
-		Custom:           e.Opts.SystemPrompt,
-		Append:           e.Opts.AppendSystem,
-		NoContextFiles:   e.Opts.NoContextFiles,
-		ProjectTrusted:   e.Opts.ProjectTrusted,
-		Skills:           e.Skills,
-		Tools:            toolDefs,
-		IncludeToolHints: true,
-		MCPServers:       e.mcpSection(),
+		Cwd:            e.Opts.Cwd,
+		AgentDir:       e.Opts.AgentDir,
+		Custom:         e.Opts.SystemPrompt,
+		Append:         e.Opts.AppendSystem,
+		NoContextFiles: e.Opts.NoContextFiles,
+		ProjectTrusted: e.Opts.ProjectTrusted,
+		Skills:         e.Skills,
+		Tools:          toolDefs,
+		ToolSnippets:   snippets,
+		ToolGuidelines: guidelines,
+		MCPServers:     e.mcpSection(),
 	})
 }
 

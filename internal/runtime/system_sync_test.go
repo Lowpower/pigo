@@ -65,6 +65,49 @@ func TestSyncSystemDeclaresOnceThenPatchesTools(t *testing.T) {
 	}
 }
 
+func TestLegacySectionsReplayAndAreDroppedOnResume(t *testing.T) {
+	cwd := t.TempDir()
+	sess := session.New(cwd, t.TempDir())
+	legacy := []struct{ name, text string }{
+		{prompt.SectionPreamble, "You are an expert coding assistant in pigo."},
+		{prompt.SectionAppend, "extra rules"},
+		{prompt.SectionTools, "Available tools:\n- search: find\n"},
+		{prompt.SectionCwd, "Current working directory: " + cwd},
+		{prompt.SectionDate, "Current date: 2026-01-01"},
+	}
+	sections := map[string]string{}
+	var parts []string
+	for _, s := range legacy {
+		sections[s.name] = s.text
+		parts = append(parts, s.text)
+	}
+	if _, err := sess.AppendMessage("system", session.DeclareSystem(sections, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got := session.ReplaySystem(sess.GetBranch("")).Prompt; got != strings.Join(parts, "\n\n") {
+		t.Fatalf("legacy replay changed:\n%s", got)
+	}
+	e := &Engine{
+		Tools: tools.NewRegistry(fnTool{name: "search", desc: "find", schema: objectSchema()}),
+		Opts:  Options{Session: sess, Cwd: cwd, AppendSystem: []string{"extra rules"}, Config: config.Config{Model: "x"}},
+	}
+	resumed := e.syncSystem("")
+	st := session.ReplaySystem(sess.GetBranch(""))
+	if _, ok := st.Sections[prompt.SectionAppend]; ok {
+		t.Fatalf("append survived resume: %v", st.Sections)
+	}
+	if _, ok := st.Sections[prompt.SectionDate]; ok {
+		t.Fatalf("date survived resume: %v", st.Sections)
+	}
+	if st.Sections[prompt.SectionAddendum] != "<addendum>\nextra rules\n</addendum>" ||
+		st.Sections[prompt.SectionCwd] != "<cwd>\n"+cwd+"\n</cwd>" {
+		t.Fatalf("sections after resume: %v", st.Sections)
+	}
+	if strings.Count(resumed, "extra rules") != 1 || strings.Contains(resumed, "Current date") {
+		t.Fatalf("prompt after resume:\n%s", resumed)
+	}
+}
+
 func TestForceSystemPromptOverridesPreambleOnly(t *testing.T) {
 	cwd := t.TempDir()
 	sess := session.New(cwd, t.TempDir())
