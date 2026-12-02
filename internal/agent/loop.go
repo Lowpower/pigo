@@ -50,6 +50,9 @@ type ResultMeta struct {
 	Usage      *ai.Usage
 	Nested     *ai.NestedToolCalls
 	Structured json.RawMessage
+	// Details is UI-only tool data. It is stored on the tool result and omitted
+	// from the provider transcript.
+	Details json.RawMessage
 	// DurationMs is the recorded execution time. Nil means the tool did not run.
 	DurationMs *int
 }
@@ -98,8 +101,8 @@ type Config struct {
 	// ToolAddedNames, if set, is consulted after each tool execution so
 	// deferred-loading providers can stamp addedToolNames on the result.
 	ToolAddedNames func(call ToolCall) []string
-	// ToolResultMeta, if set, supplies usage, nested calls, and structured
-	// content for the tool result message.
+	// ToolResultMeta, if set, supplies usage, nested calls, structured content,
+	// and UI details for the tool result message.
 	ToolResultMeta func(call ToolCall) ResultMeta
 	// PrepareTurn runs before each provider call.
 	PrepareTurn func()
@@ -403,10 +406,11 @@ func executeToolCalls(ctx context.Context, calls []ToolCall, exec ToolExecutor, 
 			results[i].Usage = meta.Usage
 			results[i].NestedCalls = meta.Nested
 			results[i].Structured = meta.Structured
+			results[i].Details = append(json.RawMessage(nil), meta.Details...)
 			results[i].DurationMs = meta.DurationMs
 			duration = meta.DurationMs
 		}
-		return emit(Event{Type: EventToolEnd, ToolCallID: c.ID, ToolName: c.Name, Result: out, IsError: isError, DurationMs: duration})
+		return emit(Event{Type: EventToolEnd, ToolCallID: c.ID, ToolName: c.Name, Result: out, IsError: isError, Details: results[i].Details, DurationMs: duration})
 	}
 
 	if cfg.ToolExecution == Parallel && len(calls) > 1 {

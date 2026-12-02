@@ -226,7 +226,7 @@ func (e *Engine) executeNested(ctx context.Context, parent, name string, args ma
 	e.DispatchEvent(runCtx, "tool_execution_start", map[string]any{
 		"toolCallId": id, "toolName": name, "input": args, "parentToolCallId": parent,
 	})
-	out, isErr, structured, usage := e.runNestedTool(runCtx, id, name, args)
+	out, isErr, structured, usage, details := e.runNestedTool(runCtx, id, name, args)
 	if usage != nil {
 		rec.addUsage(*usage)
 	}
@@ -237,6 +237,7 @@ func (e *Engine) executeNested(ctx context.Context, parent, name string, args ma
 	ms, timed := rec.finish(id, isErr, errText)
 	endEv := agent.Event{
 		Type: agent.EventToolEnd, ToolCallID: id, ToolName: name, Result: out, IsError: isErr, ParentToolCallID: parent,
+		Details: details,
 	}
 	var duration *int
 	if timed {
@@ -248,6 +249,7 @@ func (e *Engine) executeNested(ctx context.Context, parent, name string, args ma
 		"toolCallId": id, "toolName": name, "content": out, "isError": isErr, "parentToolCallId": parent,
 	}
 	putDuration(end, duration)
+	putDetails(end, details)
 	e.DispatchEvent(runCtx, "tool_execution_end", end)
 	res := map[string]any{"content": out, "isError": isErr, "toolCallId": id}
 	if len(structured) > 0 {
@@ -262,19 +264,20 @@ func (e *Engine) executeNested(ctx context.Context, parent, name string, args ma
 	return res
 }
 
-func (e *Engine) runNestedTool(ctx context.Context, id, name string, args map[string]any) (string, bool, json.RawMessage, *ai.Usage) {
+func (e *Engine) runNestedTool(ctx context.Context, id, name string, args map[string]any) (string, bool, json.RawMessage, *ai.Usage, json.RawMessage) {
 	if info, ok := e.toolInfo(name); ok && !ext.Callable(info.Exposure) {
-		return "tool is not callable", true, nil, nil
+		return "tool is not callable", true, nil, nil, nil
 	}
 	if e.Tools == nil || !e.Tools.Has(name) {
-		return "unknown tool: " + name, true, nil, nil
+		return "unknown tool: " + name, true, nil, nil, nil
 	}
 	box := &ext.ToolResult{}
 	sink := &tools.StructuredSink{}
-	callCtx := tools.WithStructuredSink(ext.WithOutcome(ext.WithToolCallID(ctx, id), box), sink)
+	details := &tools.DetailSink{}
+	callCtx := tools.WithDetailSink(tools.WithStructuredSink(ext.WithOutcome(ext.WithToolCallID(ctx, id), box), sink), details)
 	out, isErr := e.Tools.Execute(callCtx, name, args)
 	if len(box.Structured) == 0 && len(sink.Raw) > 0 {
 		box.Structured = sink.Raw
 	}
-	return out, isErr, box.Structured, box.Usage
+	return out, isErr, box.Structured, box.Usage, details.Raw
 }

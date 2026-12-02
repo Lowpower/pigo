@@ -313,7 +313,7 @@ func (e *Engine) storeResultMeta(id string, meta agent.ResultMeta) {
 	if id == "" {
 		return
 	}
-	if meta.Usage == nil && meta.Nested == nil && len(meta.Structured) == 0 && meta.DurationMs == nil {
+	if meta.Usage == nil && meta.Nested == nil && len(meta.Structured) == 0 && len(meta.Details) == 0 && meta.DurationMs == nil {
 		return
 	}
 	e.mu.Lock()

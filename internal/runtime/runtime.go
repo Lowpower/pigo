@@ -1240,7 +1240,8 @@ func (e *Engine) Executor() agent.ToolExecutor {
 		e.openNested(ctx, c.ID)
 		box := &ext.ToolResult{}
 		sink := &tools.StructuredSink{}
-		callCtx := tools.WithStructuredSink(ext.WithOutcome(ext.WithToolCallID(ctx, c.ID), box), sink)
+		details := &tools.DetailSink{}
+		callCtx := tools.WithDetailSink(tools.WithStructuredSink(ext.WithOutcome(ext.WithToolCallID(ctx, c.ID), box), sink), details)
 		before := e.activeSnapshot()
 		result, isErr, duration := e.runRegisteredTool(callCtx, c.Name, c.Args)
 		if len(box.Structured) == 0 && len(sink.Raw) > 0 {
@@ -1256,7 +1257,7 @@ func (e *Engine) Executor() agent.ToolExecutor {
 				usage = &sum
 			}
 		}
-		e.storeResultMeta(c.ID, agent.ResultMeta{Usage: usage, Nested: snap.calls, Structured: box.Structured, DurationMs: duration})
+		e.storeResultMeta(c.ID, agent.ResultMeta{Usage: usage, Nested: snap.calls, Structured: box.Structured, Details: details.Raw, DurationMs: duration})
 		if added := addedNames(before, e.activeSnapshot()); len(added) > 0 {
 			e.noteAddedTools(c.ID, added)
 		}
@@ -1265,11 +1266,14 @@ func (e *Engine) Executor() agent.ToolExecutor {
 			"content": result, "isError": isErr,
 		}
 		putDuration(end, duration)
+		putDetails(end, details.Raw)
 		e.DispatchEvent(ctx, "tool_execution_end", end)
-		post := e.DispatchEvent(ctx, "tool_result", map[string]any{
+		resultPayload := map[string]any{
 			"toolCallId": c.ID, "toolName": c.Name, "input": c.Args,
 			"content": result, "isError": isErr,
-		})
+		}
+		putDetails(resultPayload, details.Raw)
+		post := e.DispatchEvent(ctx, "tool_result", resultPayload)
 		if v, ok := post["content"]; ok {
 			result = fmt.Sprint(v)
 		}
@@ -1297,6 +1301,16 @@ func (e *Engine) runRegisteredTool(ctx context.Context, name string, args map[st
 	result, isErr = call.Execute(ctx)
 	ms := int(time.Since(started).Round(time.Millisecond) / time.Millisecond)
 	return result, isErr, &ms
+}
+
+func putDetails(payload map[string]any, raw json.RawMessage) {
+	if payload == nil || len(raw) == 0 {
+		return
+	}
+	var v any
+	if json.Unmarshal(raw, &v) == nil {
+		payload["details"] = v
+	}
 }
 
 func putDuration(payload map[string]any, ms *int) {
@@ -1895,6 +1909,9 @@ func (e *Engine) PersistTranscript(msgs []agent.Msg) {
 			}
 			if len(msg.Structured) > 0 {
 				payload["structuredContent"] = json.RawMessage(msg.Structured)
+			}
+			if len(msg.Details) > 0 {
+				payload["details"] = json.RawMessage(msg.Details)
 			}
 			putDuration(payload, msg.DurationMs)
 			entry, err = e.Opts.Session.AppendMessage("toolResult", payload)

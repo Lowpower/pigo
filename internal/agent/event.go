@@ -32,6 +32,8 @@ type Msg struct {
 	Usage          *ai.Usage           `json:"usage,omitempty"`
 	NestedCalls    *ai.NestedToolCalls `json:"nestedCalls,omitempty"`
 	Structured     json.RawMessage     `json:"structuredContent,omitempty"`
+	// Details is UI-only tool data, such as an edit diff. It is not sent to the model.
+	Details json.RawMessage `json:"details,omitempty"`
 	// DurationMs is the recorded execution time. Nil means the tool did not run.
 	// A pointer to 0 means it finished in under a millisecond.
 	DurationMs *int `json:"durationMs,omitempty"`
@@ -73,6 +75,8 @@ type Event struct {
 	Args             map[string]any
 	Result           string
 	IsError          bool
+	// Details is UI-only data recorded with a tool result.
+	Details json.RawMessage
 	// DurationMs is the recorded execution time for tool_execution_end.
 	// Nil omits the field. A pointer to 0 is a finished call under one millisecond.
 	DurationMs *int

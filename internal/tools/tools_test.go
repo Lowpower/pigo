@@ -159,7 +159,7 @@ func TestEditRejectsNonUnique(t *testing.T) {
 		"path":  file,
 		"edits": []any{map[string]any{"oldText": "x", "newText": "y"}},
 	})
-	if !isErr || !strings.Contains(out, "not unique") {
+	if !isErr || !strings.Contains(out, "Found 3 occurrences of the text in "+file) || !strings.Contains(out, "must be unique") {
 		t.Fatalf("expected non-unique error, got %q (isErr=%v)", out, isErr)
 	}
 }
