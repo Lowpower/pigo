@@ -11,7 +11,10 @@ import (
 // no globstar, so segments are matched individually (a non-`**` segment matches a
 // single path component; `*` within a segment does not cross `/`).
 //
-// `*.go` matches only top-level files, while `**/*.go` matches at any depth.
+// Patterns are anchored to the full relative path: `*.go` matches only a
+// top-level name. find and grep rewrite patterns in compileFindGlob and
+// compileGrepGlob before calling compileGlob. Gitignore rules are rewritten
+// in parseGitignore.
 type globMatcher struct {
 	segs []globSeg
 }
@@ -19,6 +22,33 @@ type globMatcher struct {
 type globSeg struct {
 	doubleStar bool
 	g          glob.Glob
+}
+
+// compileFindGlob matches fd --glob against a search-root-relative path.
+// A pattern with no slash matches the basename at any depth. A pattern with a
+// slash matches the relative path and gains a "**/" prefix unless it already
+// starts with "/" or "**/". One leading "/" is stripped and the rest stays
+// anchored at the search root.
+func compileFindGlob(pattern string) (*globMatcher, error) {
+	return compileGlob(rewriteToolGlob(pattern, true))
+}
+
+// compileGrepGlob matches ripgrep --glob (gitignore style) against a
+// search-root-relative path. A pattern with no slash matches the basename at
+// any depth. A pattern with a slash is anchored and is not given a "**/" prefix.
+// One leading "/" is stripped.
+func compileGrepGlob(pattern string) (*globMatcher, error) {
+	return compileGlob(rewriteToolGlob(pattern, false))
+}
+
+func rewriteToolGlob(pattern string, find bool) string {
+	if strings.HasPrefix(pattern, "/") {
+		return strings.TrimPrefix(pattern, "/")
+	}
+	if !strings.Contains(pattern, "/") || (find && !strings.HasPrefix(pattern, "**/")) {
+		return "**/" + pattern
+	}
+	return pattern
 }
 
 func compileGlob(pattern string) (*globMatcher, error) {

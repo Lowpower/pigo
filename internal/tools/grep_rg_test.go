@@ -26,6 +26,27 @@ func TestGrepFallsBackWithoutRipgrep(t *testing.T) {
 	}
 }
 
+func TestGrepGlobAnyDepthWithoutRipgrep(t *testing.T) {
+	orig := lookRipgrep
+	lookRipgrep = func() (string, error) { return "", errors.New("missing") }
+	t.Cleanup(func() { lookRipgrep = orig })
+
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, "a.go"), "package a\nfunc Foo() {}\n")
+	mustWrite(t, filepath.Join(dir, "b.txt"), "hello foo\n")
+	mustWrite(t, filepath.Join(dir, "sub", "c.go"), "package sub\n// foo bar\n")
+
+	out, isErr := grepTool{}.Execute(context.Background(), map[string]any{
+		"path": dir, "pattern": "foo", "ignoreCase": true, "glob": "*.go",
+	})
+	if isErr || !strings.Contains(out, "a.go:") || !strings.Contains(out, "sub/c.go:") {
+		t.Fatalf("grep glob *.go = %q isErr=%v", out, isErr)
+	}
+	if strings.Contains(out, "b.txt") {
+		t.Fatalf("grep glob leaked non-go file: %q", out)
+	}
+}
+
 func TestGrepRipgrepWhenAvailable(t *testing.T) {
 	if _, err := lookRipgrep(); err != nil {
 		t.Skip("rg not on PATH")
