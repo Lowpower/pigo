@@ -210,10 +210,10 @@ func TestListFindGrep(t *testing.T) {
 	if isErr || !strings.Contains(out, "a.go") || !strings.Contains(out, "sub/c.go") {
 		t.Fatalf("find = %q", out)
 	}
-	// top-level *.go must not match nested
-	out, _ = run(t, findTool{}, map[string]any{"path": dir, "pattern": "*.go"})
-	if strings.Contains(out, "sub/c.go") {
-		t.Fatalf("*.go should not match nested file, got %q", out)
+	// *.go matches the basename at any depth (fd --glob).
+	out, isErr = run(t, findTool{}, map[string]any{"path": dir, "pattern": "*.go"})
+	if isErr || !strings.Contains(out, "a.go") || !strings.Contains(out, "sub/c.go") {
+		t.Fatalf("find *.go = %q (isErr=%v)", out, isErr)
 	}
 
 	// grep "foo" across all files

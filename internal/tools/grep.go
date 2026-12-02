@@ -61,7 +61,7 @@ func (t grepTool) Execute(ctx context.Context, args map[string]any) (string, boo
 	var g *globMatcher
 	var err error
 	if p.Glob != "" {
-		if g, err = compileGlob(p.Glob); err != nil {
+		if g, err = compileGrepGlob(p.Glob); err != nil {
 			return "invalid glob: " + err.Error(), true
 		}
 	}

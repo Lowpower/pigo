@@ -43,7 +43,7 @@ func (t findTool) Execute(_ context.Context, args map[string]any) (string, bool)
 		return "pattern is required", true
 	}
 	root := resolvePath(t.cwd, p.Path)
-	g, err := compileGlob(p.Pattern)
+	g, err := compileFindGlob(p.Pattern)
 	if err != nil {
 		return "invalid glob pattern: " + err.Error(), true
 	}
