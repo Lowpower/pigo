@@ -1,18 +1,17 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
-	"strings"
-
-	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
-// editTool performs exact-text replacements in a file: each edit's oldText must
-// match a unique, non-overlapping region of the original file, and all edits are
-// applied against the original (not incrementally).
+// editTool replaces text in a file. Each oldText must match a unique,
+// non-overlapping region of the original file. Matching ignores a leading
+// BOM and the file's newline style, and falls back to the pi v1.3.0 fuzzy
+// normalization when the exact text is absent. All edits are applied against
+// the original file, not incrementally.
 type editTool struct {
 	cwd string
 	fs  Runner
@@ -36,12 +35,7 @@ func (editTool) Description() string {
 
 func (editTool) Schema() map[string]any { return schemaFor(&editParams{}) }
 
-type editSpan struct {
-	start, end int
-	newText    string
-}
-
-func (t editTool) Execute(_ context.Context, args map[string]any) (string, bool) {
+func (t editTool) Execute(ctx context.Context, args map[string]any) (string, bool) {
 	var p editParams
 	if err := decodeArgs(normalizeEditArgs(args), &p); err != nil {
 		return "invalid arguments: " + err.Error(), true
@@ -52,59 +46,45 @@ func (t editTool) Execute(_ context.Context, args map[string]any) (string, bool)
 	if len(p.Edits) == 0 {
 		return "edits must contain at least one replacement", true
 	}
+	displayPath := p.Path
 	path := resolvePath(t.cwd, p.Path)
 	return withFileMutation(path, func() (string, bool) {
-		return t.applyEdits(path, p.Edits)
+		return t.applyEdits(ctx, path, displayPath, p.Edits)
 	})
 }
 
-func (t editTool) applyEdits(path string, edits []editReplace) (string, bool) {
+func splitBOM(raw []byte) (bom, text string) {
+	prefix := []byte("\uFEFF")
+	if bytes.HasPrefix(raw, prefix) {
+		return "\uFEFF", string(raw[len(prefix):])
+	}
+	return "", string(raw)
+}
+
+func (t editTool) applyEdits(ctx context.Context, path, displayPath string, edits []editReplace) (string, bool) {
 	r := useRunner(t.fs)
 	raw, err := r.ReadFile(path)
 	if err != nil {
 		return err.Error(), true
 	}
-	original := string(raw)
-
-	spans := make([]editSpan, 0, len(edits))
-	for i, e := range edits {
-		if e.OldText == "" {
-			return fmt.Sprintf("edits[%d].oldText must not be empty", i), true
-		}
-		switch strings.Count(original, e.OldText) {
-		case 0:
-			return fmt.Sprintf("edits[%d].oldText not found in %s", i, path), true
-		case 1:
-			idx := strings.Index(original, e.OldText)
-			spans = append(spans, editSpan{start: idx, end: idx + len(e.OldText), newText: e.NewText})
-		default:
-			return fmt.Sprintf("edits[%d].oldText is not unique in %s (matches multiple times)", i, path), true
-		}
+	bom, text := splitBOM(raw)
+	ending := detectLineEnding(text)
+	normalized := normalizeToLF(text)
+	base, updated, errMsg := applyEditsToNormalizedContent(normalized, edits, displayPath)
+	if errMsg != "" {
+		return errMsg, true
 	}
-
-	sort.Slice(spans, func(i, j int) bool { return spans[i].start < spans[j].start })
-	for i := 1; i < len(spans); i++ {
-		if spans[i].start < spans[i-1].end {
-			return "overlapping edits are not allowed; merge them into one edit", true
-		}
-	}
-
-	var b strings.Builder
-	prev := 0
-	for _, s := range spans {
-		b.WriteString(original[prev:s.start])
-		b.WriteString(s.newText)
-		prev = s.end
-	}
-	b.WriteString(original[prev:])
-	updated := b.String()
-
-	if err := r.WriteFile(path, []byte(updated), 0o644); err != nil {
+	final := bom + restoreLineEndings(updated, ending)
+	if err := r.WriteFile(path, []byte(final), 0o644); err != nil {
 		return err.Error(), true
 	}
-
-	return fmt.Sprintf("Successfully replaced %d block(s) in %s.\n%s",
-		len(spans), path, plainDiff(original, updated)), false
+	diff, first := generateDiffString(base, updated, 4)
+	storeDetails(ctx, editDetails{
+		Diff:             diff,
+		Patch:            generateUnifiedPatch(displayPath, base, updated, 4),
+		FirstChangedLine: first,
+	})
+	return fmt.Sprintf("Successfully replaced %d block(s) in %s.", len(edits), displayPath), false
 }
 
 func (editTool) normalizeArgs(args map[string]any) map[string]any {
@@ -147,24 +127,4 @@ func isSingleEdit(m map[string]any) bool {
 	_, hasOld := m["oldText"].(string)
 	_, hasNew := m["newText"].(string)
 	return hasOld && hasNew
-}
-
-// plainDiff renders a compact +/- line diff (no ANSI) using go-diff.
-func plainDiff(before, after string) string {
-	dmp := diffmatchpatch.New()
-	diffs := dmp.DiffCleanupSemantic(dmp.DiffMain(before, after, false))
-
-	var b strings.Builder
-	for _, d := range diffs {
-		lines := strings.Split(strings.TrimRight(d.Text, "\n"), "\n")
-		for _, ln := range lines {
-			switch d.Type {
-			case diffmatchpatch.DiffInsert:
-				fmt.Fprintf(&b, "+ %s\n", ln)
-			case diffmatchpatch.DiffDelete:
-				fmt.Fprintf(&b, "- %s\n", ln)
-			}
-		}
-	}
-	return strings.TrimRight(b.String(), "\n")
 }
