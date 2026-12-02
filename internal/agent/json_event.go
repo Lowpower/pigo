@@ -61,6 +61,7 @@ func ToJSON(ev Event) (any, error) {
 		}
 		putParent(out, ev.ParentToolCallID)
 		putDuration(out, ev.DurationMs)
+		putJSONDetails(out, ev.Details)
 		return out, nil
 	case EventAgentEnd:
 		msgs := make([]any, 0, len(ev.Messages))
@@ -157,6 +158,16 @@ func assistantJSON(m *ai.AssistantMessage) any {
 	return m
 }
 
+func putJSONDetails(out map[string]any, raw json.RawMessage) {
+	if len(raw) == 0 {
+		return
+	}
+	var v any
+	if json.Unmarshal(raw, &v) == nil {
+		out["details"] = v
+	}
+}
+
 func putDuration(out map[string]any, ms *int) {
 	if out == nil || ms == nil {
 		return
@@ -209,6 +220,7 @@ func msgJSON(m Msg) any {
 			}
 		}
 		putDuration(out, m.DurationMs)
+		putJSONDetails(out, m.Details)
 		return out
 	default:
 		if len(m.Images) == 0 {

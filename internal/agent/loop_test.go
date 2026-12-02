@@ -319,6 +319,49 @@ func TestLoopLengthStopDoesNotExecuteTools(t *testing.T) {
 	}
 }
 
+func TestLoopCopiesToolDetails(t *testing.T) {
+	raw := json.RawMessage(`{"diff":"+1 hi","patch":"--- a\n+++ a\n","firstChangedLine":1}`)
+	exec := ToolFunc(func(_ context.Context, _ ToolCall) (string, bool) {
+		return "Successfully replaced 1 block(s) in a.", false
+	})
+	events := Run(context.Background(), scriptedProvider(
+		toolCallMessage("tc1", "edit", map[string]any{}),
+		textMessage("done"),
+	), ai.Context{Messages: []ai.Message{{Role: ai.RoleUser, Content: "go"}}}, exec, Config{
+		Model: "test",
+		ToolResultMeta: func(call ToolCall) ResultMeta {
+			if call.ID != "tc1" {
+				return ResultMeta{}
+			}
+			return ResultMeta{Details: raw}
+		},
+	}).Collect()
+	var end Event
+	for _, ev := range events {
+		if ev.Type == EventToolEnd && ev.ToolCallID == "tc1" {
+			end = ev
+		}
+	}
+	if string(end.Details) != string(raw) {
+		t.Fatalf("tool end details = %s", end.Details)
+	}
+	last := events[len(events)-1]
+	var tool Msg
+	for _, m := range last.Messages {
+		if m.Role == RoleToolResult && m.ToolCallID == "tc1" {
+			tool = m
+		}
+	}
+	if string(tool.Details) != string(raw) {
+		t.Fatalf("tool result details = %s", tool.Details)
+	}
+	for _, m := range MessagesFromTranscript(last.Messages) {
+		if m.ToolCallID == "tc1" && m.Content != "Successfully replaced 1 block(s) in a." {
+			t.Fatalf("provider text = %q", m.Content)
+		}
+	}
+}
+
 func TestLoopCopiesRecordedToolDuration(t *testing.T) {
 	zero := 0
 	exec := ToolFunc(func(_ context.Context, _ ToolCall) (string, bool) {

@@ -133,6 +133,36 @@ func TestToJSONToolEndKeepsZeroDuration(t *testing.T) {
 	}
 }
 
+func TestMsgJSONIncludesEditDetails(t *testing.T) {
+	raw := json.RawMessage(`{"diff":"+1 hi","patch":"--- a\n","firstChangedLine":1}`)
+	got := msgJSON(Msg{Role: RoleToolResult, ToolCallID: "c1", ToolName: "edit", Text: "ok", Details: raw})
+	encoded, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]any
+	if json.Unmarshal(encoded, &payload) != nil {
+		t.Fatal(string(encoded))
+	}
+	details, _ := payload["details"].(map[string]any)
+	if details["diff"] != "+1 hi" || details["firstChangedLine"] != float64(1) {
+		t.Fatalf("details = %#v", payload["details"])
+	}
+	end, err := ToJSON(Event{Type: EventToolEnd, ToolCallID: "c1", ToolName: "edit", Result: "ok", Details: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ = json.Marshal(end)
+	payload = map[string]any{}
+	if json.Unmarshal(encoded, &payload) != nil {
+		t.Fatal(string(encoded))
+	}
+	details, _ = payload["details"].(map[string]any)
+	if details["patch"] != "--- a\n" {
+		t.Fatalf("tool end details = %#v", payload["details"])
+	}
+}
+
 func TestMsgJSONKeepsZeroDuration(t *testing.T) {
 	zero := 0
 	raw, err := json.Marshal(msgJSON(Msg{
