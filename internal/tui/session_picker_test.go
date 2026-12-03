@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -9,6 +11,7 @@ import (
 
 	"github.com/Lowpower/pigo/internal/config"
 	"github.com/Lowpower/pigo/internal/runtime"
+	"github.com/Lowpower/pigo/internal/sandbox"
 	"github.com/Lowpower/pigo/internal/session"
 )
 
@@ -178,6 +181,110 @@ func TestShouldOpenResumePicker(t *testing.T) {
 	}
 	if ShouldOpenResumePicker("interactive", true, "abc", "", "", false) {
 		t.Fatal("session-id skips picker")
+	}
+}
+
+func TestResumeMissingDirectoryPrompts(t *testing.T) {
+	agent := t.TempDir()
+	alive := t.TempDir()
+	gone := t.TempDir()
+	current := newFlushedSession(t, alive, agent, "stay")
+	other := newFlushedSession(t, gone, agent, "missing-home")
+	before, err := os.ReadFile(other.File())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+	m := New(config.Config{})
+	m.engine = &runtime.Engine{Opts: runtime.Options{AgentDir: agent, Cwd: alive, Session: current}}
+	m.editor.SetValue("/resume " + other.ID())
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.overlay != overlayMissingCwd {
+		t.Fatalf("overlay = %v\n%s", m.overlay, m.View())
+	}
+	if !strings.Contains(m.View(), "cwd from session file does not exist") {
+		t.Fatalf("view =\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if m.overlay != overlayNone || m.engine.Opts.Session.ID() != current.ID() {
+		t.Fatal("cancel should keep the current session")
+	}
+	m.editor.SetValue("/resume " + other.ID())
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.overlay != overlayNone || m.engine.Opts.Session.ID() != other.ID() {
+		t.Fatalf("session = %s overlay = %v", m.engine.Opts.Session.ID(), m.overlay)
+	}
+	after, err := os.ReadFile(other.File())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatal("continuing rewrote the session file")
+	}
+}
+
+func TestResumeOtherProjectUsesSessionCwd(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chdir(wd)
+		sandbox.SetProjectTrusted(true)
+	})
+	agent := t.TempDir()
+	here := t.TempDir()
+	there := t.TempDir()
+	if err := os.WriteFile(filepath.Join(there, "AGENTS.md"), []byte("context-from-b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(there, "marker.txt"), []byte("marker-b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	user, err := config.Load(agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	eng, err := runtime.New(context.Background(), runtime.Options{
+		Config:         user,
+		UserConfig:     &user,
+		Cwd:            here,
+		AgentDir:       agent,
+		NoExtensions:   true,
+		NoMCP:          true,
+		TrustOverride:  &yes,
+		ProjectTrusted: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { eng.Close() })
+	current := newFlushedSession(t, here, agent, "home")
+	other := newFlushedSession(t, there, agent, "away")
+	eng.AdoptSession(current)
+	m := New(config.Config{})
+	m.engine = eng
+	m = submit(m, "/resume "+other.ID())
+	if m.engine.Opts.Session == nil || m.engine.Opts.Session.ID() != other.ID() {
+		t.Fatalf("session = %v", m.engine.Opts.Session)
+	}
+	got, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.Abs(there)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Clean(got) != filepath.Clean(want) {
+		t.Fatalf("cwd = %s want %s", got, want)
+	}
+	if !strings.Contains(m.engine.System, "context-from-b") {
+		t.Fatalf("system =\n%s", m.engine.System)
 	}
 }
 

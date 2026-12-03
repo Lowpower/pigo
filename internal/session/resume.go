@@ -70,6 +70,33 @@ func listSessionFiles(cwd, agentDir string) ([]string, error) {
 
 func listSessionFilesAt(cwd, agentDir, sessionDir string) ([]string, error) {
 	dir := StorageDir(cwd, agentDir, sessionDir)
+	paths, err := listDirJSONL(dir)
+	if err != nil || strings.TrimSpace(sessionDir) == "" || dir == StorageDir(cwd, agentDir, "") {
+		return paths, err
+	}
+	resolvedCwd := cwd
+	if abs, err := filepath.Abs(cwd); err == nil {
+		resolvedCwd = abs
+	}
+	var out []string
+	for _, p := range paths {
+		h, err := readHeader(p)
+		if err != nil {
+			continue
+		}
+		hc := h.Cwd
+		if abs, err := filepath.Abs(hc); err == nil {
+			hc = abs
+		}
+		if filepath.Clean(hc) != filepath.Clean(resolvedCwd) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func listDirJSONL(dir string) ([]string, error) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -81,11 +108,6 @@ func listSessionFilesAt(cwd, agentDir, sessionDir string) ([]string, error) {
 		path string
 		mod  time.Time
 	}
-	filterCwd := strings.TrimSpace(sessionDir) != "" && dir != StorageDir(cwd, agentDir, "")
-	resolvedCwd := cwd
-	if abs, err := filepath.Abs(cwd); err == nil {
-		resolvedCwd = abs
-	}
 	var files []fileInfo
 	seen := map[string]struct{}{}
 	for _, e := range ents {
@@ -96,19 +118,6 @@ func listSessionFilesAt(cwd, agentDir, sessionDir string) ([]string, error) {
 		info, err := e.Info()
 		if err != nil {
 			continue
-		}
-		if filterCwd {
-			h, err := readHeader(p)
-			if err != nil {
-				continue
-			}
-			hc := h.Cwd
-			if abs, err := filepath.Abs(hc); err == nil {
-				hc = abs
-			}
-			if filepath.Clean(hc) != filepath.Clean(resolvedCwd) {
-				continue
-			}
 		}
 		key := pathKey(p)
 		if _, ok := seen[key]; ok {
@@ -132,12 +141,13 @@ func (m *Manager) Fork(cwd, agentDir string) (*Manager, error) {
 	if leaf == "" && len(m.entries) > 0 {
 		leaf = m.entries[len(m.entries)-1].ID
 	}
+	storage := m.forkStorageDir(agentDir)
 	if leaf == "" {
-		child := NewAt(cwd, agentDir, m.dir)
+		child := NewAt(cwd, agentDir, storage)
 		child.header.ParentSession = m.file
 		return child, nil
 	}
-	return m.CreateBranchedSession(leaf, cwd, agentDir)
+	return m.branchSession(leaf, cwd, agentDir, storage)
 }
 
 // CompactionMeta is optional compaction JSONL fields.

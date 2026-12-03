@@ -21,6 +21,7 @@ const (
 	overlayTreeSummary
 	overlayTreeCustom
 	overlayFork
+	overlayMissingCwd
 )
 
 type treeOverlay struct {
