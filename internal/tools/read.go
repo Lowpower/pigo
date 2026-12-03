@@ -52,7 +52,10 @@ func (t readTool) Execute(_ context.Context, args map[string]any) (string, bool)
 	if p.Path == "" {
 		return "path is required", true
 	}
-	path := resolvePath(t.cwd, p.Path)
+	path := resolveReadPath(t.cwd, p.Path, func(candidate string) bool {
+		_, err := useRunner(t.fs).Stat(candidate)
+		return err == nil
+	})
 	data, err := useRunner(t.fs).ReadFile(path)
 	if err != nil {
 		return err.Error(), true
