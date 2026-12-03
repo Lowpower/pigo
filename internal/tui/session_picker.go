@@ -362,12 +362,7 @@ func (m Model) applyPickedSession() (tea.Model, tea.Cmd) {
 		m.appendMeta("resume error: " + err.Error())
 		return m, nil
 	}
-	if m.engine != nil {
-		m.engine.AdoptSession(opened)
-		m.reloadFromSession()
-	}
-	m.appendMeta(resumedSessionNote(opened))
-	return m, nil
+	return m.adoptOpenedSession(opened)
 }
 
 func (m Model) handleResumeCommand(rest string) (tea.Model, tea.Cmd) {
@@ -401,9 +396,7 @@ func (m Model) handleResumeCommand(rest string) (tea.Model, tea.Cmd) {
 	if err != nil {
 		return note("resume error: " + err.Error())
 	}
-	m.engine.AdoptSession(opened)
-	m.reloadFromSession()
-	return note(resumedSessionNote(opened))
+	return m.adoptOpenedSession(opened)
 }
 
 func resumedSessionNote(opened *session.Manager) string {

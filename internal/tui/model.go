@@ -173,6 +173,7 @@ type Model struct {
 	overlay       overlayKind
 	tree          treeOverlay
 	fork          forkOverlay
+	missingCwd    missingCwdPrompt
 	settings      settingsPicker
 	llama         llamaOverlay
 	mcp           mcpScreen
@@ -555,6 +556,8 @@ func (m Model) Update(msg tea.Msg) (out tea.Model, nextCmd tea.Cmd) {
 			switch m.overlay {
 			case overlayFork:
 				return m.handleForkKey(msg)
+			case overlayMissingCwd:
+				return m.handleMissingCwdKey(msg)
 			default:
 				return m.handleTreeKey(msg)
 			}
@@ -1718,6 +1721,9 @@ func (m Model) screenView() string {
 	}
 	if m.overlay == overlayFork {
 		return m.present(m.forkView())
+	}
+	if m.overlay == overlayMissingCwd {
+		return m.present(m.missingCwdView())
 	}
 
 	raw, titles := m.rawChatBody()

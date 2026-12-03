@@ -172,6 +172,9 @@ func StorageDir(cwd, agentDir, override string) string {
 // ID returns the session id.
 func (m *Manager) ID() string { return m.id }
 
+// Persisting reports whether this session writes a jsonl file.
+func (m *Manager) Persisting() bool { return m != nil && m.persist }
+
 // Header returns the session header.
 func (m *Manager) Header() Header { return m.header }
 

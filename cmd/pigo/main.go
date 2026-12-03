@@ -290,9 +290,52 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 		v := false
 		override = &v
 	}
-	st := trust.Open(agentDir)
-	trusted := trust.Decide(st, cwd, trust.Options{Override: override, Default: fileCfg.ProjectTrustDefault()})
-	cfg, err = config.ApplyProject(fileCfg, cwd, trusted)
+	// Session lookup uses the user settings directory. Project settings are
+	// applied only after the session cwd is known.
+	sessionDir := resolveSessionDir(f.sessionDir, fileCfg.SessionDir, "")
+
+	msgs, files := splitPromptArgs(args)
+	if f.prompt != "" {
+		msgs = append([]string{f.prompt}, msgs...)
+	}
+	if err := rejectRPCAtFiles(f.mode, files); err != nil {
+		return err
+	}
+	fileText := ""
+	var promptImages []ai.ImageContent
+	if len(files) > 0 {
+		inline, images, err := inlineFiles(cwd, files)
+		if err != nil {
+			return err
+		}
+		fileText = inline
+		promptImages = images
+	}
+
+	mode := f.mode
+	if mode == "" {
+		if f.print || !isTTY() {
+			mode = "text"
+		} else {
+			mode = "interactive"
+		}
+	}
+	if mode == "interactive" && (f.print || f.prompt != "" || len(msgs) > 0 || len(files) > 0) {
+		mode = "text"
+	}
+
+	pick, err := selectStartupSession(cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), f, cwd, agentDir, sessionDir, mode)
+	if errors.Is(err, errStartupAbort) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	sess := pick.sess
+	effective := pick.cwd
+
+	trusted := trust.Decide(trust.Open(agentDir), effective, trust.Options{Override: override, Default: fileCfg.ProjectTrustDefault()})
+	cfg, err = config.ApplyProject(fileCfg, effective, trusted)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
@@ -322,35 +365,6 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 	shell.SetPath(cfg.ShellPath)
 	sandbox.SetProjectTrusted(trusted)
 	userCfg := fileCfg
-
-	sessionDir := resolveSessionDir(f.sessionDir, cfg.SessionDir, "")
-
-	msgs, files := splitPromptArgs(args)
-	if f.prompt != "" {
-		msgs = append([]string{f.prompt}, msgs...)
-	}
-	if err := rejectRPCAtFiles(f.mode, files); err != nil {
-		return err
-	}
-	fileText := ""
-	var promptImages []ai.ImageContent
-	if len(files) > 0 {
-		inline, images, err := inlineFiles(cwd, files)
-		if err != nil {
-			return err
-		}
-		fileText = inline
-		promptImages = images
-	}
-
-	mode := f.mode
-	if mode == "" {
-		if f.print || !isTTY() {
-			mode = "text"
-		} else {
-			mode = "interactive"
-		}
-	}
 
 	stdinContent := ""
 	if mode != "rpc" {
@@ -382,65 +396,12 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 		auth.SetProcessAPIKey(cliProvider, f.apiKey)
 	}
 
-	var sess *session.Manager
-	switch {
-	case f.noSession:
-		if f.sessionID != "" {
-			sess = session.InMemory(cwd, f.sessionID)
-		}
-	case f.fork != "":
-		src, err2 := session.FindByIDAt(cwd, agentDir, f.fork, sessionDir)
-		if err2 != nil {
-			src, err2 = session.Open(f.fork)
-		}
-		if err2 != nil {
-			return fmt.Errorf("fork: %w", err2)
-		}
-		if w := src.LoadWarningText(); w != "" {
-			fmt.Fprintf(cmd.ErrOrStderr(), "%s\n", w)
-		}
-		sess, err = src.Fork(cwd, agentDir)
-		if err != nil {
-			return fmt.Errorf("fork session: %w", err)
-		}
-	case f.sessionPath != "":
-		sess, err = session.Open(f.sessionPath)
-		if err != nil {
-			sess, err = session.FindByIDAt(cwd, agentDir, f.sessionPath, sessionDir)
-		}
-		if err != nil {
-			return fmt.Errorf("open session: %w", err)
-		}
-	case f.sessionID != "":
-		sess, err = session.FindExactIDAt(cwd, agentDir, f.sessionID, sessionDir)
-		if err != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: No project session found with id '%s'; creating a new session with that id.\n", f.sessionID)
-			sess = session.NewWithID(cwd, agentDir, f.sessionID, sessionDir)
-		}
-	case f.continueSession:
-		sess, err = session.ContinueRecentAt(cwd, agentDir, sessionDir)
-		if err != nil {
-			return fmt.Errorf("continue session: %w", err)
-		}
-	case f.resume:
-		if tui.ShouldOpenResumePicker(mode, f.resume, f.sessionID, f.sessionPath, f.fork, f.noSession) {
-			sess = nil
-		} else {
-			sess, err = session.ContinueRecentAt(cwd, agentDir, sessionDir)
-			if err != nil {
-				return fmt.Errorf("resume session: %w", err)
-			}
-		}
-	default:
-		sess = session.NewAt(cwd, agentDir, sessionDir)
-	}
-	if f.name != "" && sess != nil {
-		sess.SetName(f.name)
-	}
-	if sess != nil {
-		if w := sess.LoadWarningText(); w != "" {
-			fmt.Fprintf(cmd.ErrOrStderr(), "%s\n", w)
-		}
+	f.skills = absFromLaunch(cwd, f.skills)
+	f.extension = absFromLaunch(cwd, f.extension)
+	f.promptTemplates = absFromLaunch(cwd, f.promptTemplates)
+	f.themePaths = absFromLaunch(cwd, f.themePaths)
+	if err := os.Chdir(effective); err != nil {
+		return fmt.Errorf("chdir: %w", err)
 	}
 
 	exts := f.extension
@@ -448,7 +409,7 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 	eng, err := runtime.New(cmd.Context(), runtime.Options{
 		Config:         cfg,
 		UserConfig:     &userCfg,
-		Cwd:            cwd,
+		Cwd:            effective,
 		AgentDir:       agentDir,
 		Session:        sess,
 		SystemPrompt:   systemPrompt,
@@ -464,6 +425,8 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 		CLIExtensions:  exts,
 		NoExtensions:   f.noExtensions,
 		ProjectTrusted: trusted,
+		TrustOverride:  override,
+		TrustDefault:   fileCfg.ProjectTrustDefault(),
 		NoPromptTpls:   f.noPromptTpls,
 		PromptPaths:    f.promptTemplates,
 		ThemePaths:     f.themePaths,

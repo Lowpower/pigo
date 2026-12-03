@@ -134,6 +134,7 @@ func (e *Engine) closeMCP() {
 		return
 	}
 	e.mcp.Close()
+	e.mcp = nil
 }
 
 func (e *Engine) waitDirectMCP(ctx context.Context) error {

@@ -55,6 +55,10 @@ type Options struct {
 	CLIExtensions  []string // explicit -e; kept across --no-extensions and /reload
 	NoExtensions   bool     // skip auto-discovery and built-in extensions; CLI -e still loads
 	ProjectTrusted bool
+	// TrustOverride is the CLI --approve / --no-approve choice, when set.
+	TrustOverride *bool
+	// TrustDefault is defaultProjectTrust (ask, always, never) for later cwd changes.
+	TrustDefault   string
 	ContextWindow  int
 	NoPromptTpls   bool
 	PromptPaths    []string
@@ -1615,16 +1619,21 @@ func (e *Engine) NewSession(parent string) bool {
 }
 
 // SwitchSession opens a session file after extension hooks.
+// A session from another project rebinds the runtime to that session's cwd.
 func (e *Engine) SwitchSession(path string) (*session.Manager, error) {
+	return e.SwitchSessionAt(path, "")
+}
+
+// SwitchSessionAt is SwitchSession with a cwd used when the stored cwd is missing.
+func (e *Engine) SwitchSessionAt(path, cwdOverride string) (*session.Manager, error) {
 	m, err := session.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	if !e.beginSessionChange("session_before_switch") {
-		return nil, nil
+	ok, err := e.ActivateSession(m, cwdOverride)
+	if err != nil || !ok {
+		return nil, err
 	}
-	e.AdoptSession(m)
-	e.finishSessionChange()
 	return m, nil
 }
 
@@ -1765,6 +1774,10 @@ func (e *Engine) History() []ai.Message {
 // Reload rediscovers skills, extensions, and rebuilds the system prompt (/reload).
 // A settings load or project-overlay error is returned after the rest of reload runs.
 func (e *Engine) Reload() error {
+	return e.reload(true)
+}
+
+func (e *Engine) reload(emitStart bool) error {
 	ctx := context.Background()
 	prevActive := append([]string(nil), e.activeSnapshot()...)
 	prevRegistered := map[string]bool{}
@@ -1866,11 +1879,13 @@ func (e *Engine) Reload() error {
 	e.wrapVirtualRoute()
 	e.restoreSessionSelection()
 
-	e.DispatchEvent(ctx, "session_start", map[string]any{
-		"sessionId": e.sessionID(),
-		"cwd":       e.Opts.Cwd,
-		"reason":    "reload",
-	})
+	if emitStart {
+		e.DispatchEvent(ctx, "session_start", map[string]any{
+			"sessionId": e.sessionID(),
+			"cwd":       e.Opts.Cwd,
+			"reason":    "reload",
+		})
+	}
 	e.extendResourcesFromExtensions(ctx, "reload")
 	e.resetActiveToolsAfterReload(prevActive, prevRegistered, prevDefault)
 	e.rebuildSystemPrompt()
