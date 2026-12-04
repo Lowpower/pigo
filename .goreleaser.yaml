@@ -28,6 +28,11 @@ archives:
       - goos: windows
         formats:
           - zip
+    files:
+      - README.md
+      - CHANGELOG.md
+      - docs/**/*
+      - examples/**/*
 
 checksum:
   name_template: checksums.txt
