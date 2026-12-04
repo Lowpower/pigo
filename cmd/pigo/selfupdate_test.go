@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -123,8 +124,219 @@ func TestRunSelfUpdateRejectsChecksumMismatch(t *testing.T) {
 	t.Cleanup(func() {
 		selfUpdateAPI, selfUpdateHTTP = oldAPI, oldHTTP
 	})
-	err := runSelfUpdate(context.Background(), filepath.Join(t.TempDir(), "pigo"), true)
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "pigo")
+	if err := os.WriteFile(dest, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(dir, "docs", "stale.md")
+	if err := os.WriteFile(stale, []byte("stay"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := runSelfUpdate(context.Background(), dest, true)
 	if err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
 		t.Fatalf("err=%v", err)
+	}
+	got, readErr := os.ReadFile(dest)
+	if readErr != nil || string(got) != "old" {
+		t.Fatalf("binary = %q err=%v", got, readErr)
+	}
+	left, readErr := os.ReadFile(stale)
+	if readErr != nil || string(left) != "stay" {
+		t.Fatalf("docs changed on checksum failure: %q err=%v", left, readErr)
+	}
+}
+
+func TestRunSelfUpdateReplacesDocsBesideBinary(t *testing.T) {
+	bin := []byte("#!/bin/sh\necho pigo-new\n")
+	archive := tarGzArchive(t, map[string][]byte{
+		"pigo":                bin,
+		"README.md":           []byte("# pigo\n"),
+		"CHANGELOG.md":        []byte("# changes\n"),
+		"docs/environment.md": []byte("env\n"),
+		"docs/nested/note.md": []byte("note\n"),
+		"examples/README.md":  []byte("samples\n"),
+		"LICENSE":             []byte("nope\n"),
+	})
+
+	realDir := t.TempDir()
+	realBin := filepath.Join(realDir, "pigo")
+	if err := os.WriteFile(realBin, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(realDir, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realDir, "docs", "stale.md"), []byte("old-doc"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realDir, "keep.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := t.TempDir()
+	link := filepath.Join(linkDir, "pigo")
+	if err := os.Symlink(realBin, link); err != nil {
+		t.Fatal(err)
+	}
+	serveSelfUpdate(t, archive)
+
+	if err := runSelfUpdate(context.Background(), link, true); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(realBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, bin) {
+		t.Fatalf("resolved binary = %q", got)
+	}
+	if target, err := os.Readlink(link); err != nil || target != realBin {
+		t.Fatalf("symlink = %q err=%v", target, err)
+	}
+	assertFile(t, filepath.Join(realDir, "README.md"), "# pigo\n")
+	assertFile(t, filepath.Join(realDir, "CHANGELOG.md"), "# changes\n")
+	assertFile(t, filepath.Join(realDir, "docs", "environment.md"), "env\n")
+	assertFile(t, filepath.Join(realDir, "docs", "nested", "note.md"), "note\n")
+	assertFile(t, filepath.Join(realDir, "examples", "README.md"), "samples\n")
+	if _, err := os.Stat(filepath.Join(realDir, "docs", "stale.md")); !os.IsNotExist(err) {
+		t.Fatalf("stale docs file still present: %v", err)
+	}
+	assertFile(t, filepath.Join(realDir, "keep.txt"), "keep")
+	if _, err := os.Stat(filepath.Join(realDir, "LICENSE")); !os.IsNotExist(err) {
+		t.Fatalf("unrelated archive file was installed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(linkDir, "README.md")); !os.IsNotExist(err) {
+		t.Fatalf("docs written beside the symlink: %v", err)
+	}
+}
+
+func TestExtractSelfUpdateRejectsTraversal(t *testing.T) {
+	bin := []byte("bin")
+	for _, name := range []string{"../README.md", `docs\..\..\outside.md`, "/etc/passwd", "docs/../../outside.md"} {
+		archive := tarGzArchive(t, map[string][]byte{
+			"pigo": bin,
+			name:   []byte("nope"),
+		})
+		_, _, err := extractSelfUpdate(archive, false)
+		if err == nil || !strings.Contains(err.Error(), "escapes") && !strings.Contains(err.Error(), "absolute") {
+			t.Fatalf("%s: err=%v", name, err)
+		}
+	}
+	zipArchive := zipArchiveBytes(t, map[string][]byte{
+		"pigo.exe":            bin,
+		"docs/environment.md": []byte("env\n"),
+		"../README.md":        []byte("nope"),
+	})
+	_, _, err := extractSelfUpdate(zipArchive, true)
+	if err == nil || !strings.Contains(err.Error(), "escapes") {
+		t.Fatalf("zip err=%v", err)
+	}
+}
+
+func TestExtractSelfUpdateZipReadsDocs(t *testing.T) {
+	raw := zipArchiveBytes(t, map[string][]byte{
+		"pigo.exe":           []byte("bin"),
+		"README.md":          []byte("readme"),
+		"examples/skills.md": []byte("skill"),
+	})
+	bin, shipped, err := extractSelfUpdate(raw, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(bin) != "bin" {
+		t.Fatalf("bin=%q", bin)
+	}
+	if string(shipped["README.md"]) != "readme" || string(shipped["examples/skills.md"]) != "skill" {
+		t.Fatalf("shipped=%v", shipped)
+	}
+}
+
+func serveSelfUpdate(t *testing.T, archive []byte) {
+	t.Helper()
+	name := "pigo_9.9.9_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name": "v9.9.9",
+			"assets": []map[string]string{
+				{"name": name, "browser_download_url": "http://" + r.Host + "/asset"},
+				{"name": "checksums.txt", "browser_download_url": "http://" + r.Host + "/checksums"},
+			},
+		})
+	})
+	mux.HandleFunc("/asset", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(archive)
+	})
+	mux.HandleFunc("/checksums", func(w http.ResponseWriter, _ *http.Request) {
+		sum := sha256.Sum256(archive)
+		fmt.Fprintf(w, "%x  %s\n", sum, name)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	oldAPI, oldHTTP := selfUpdateAPI, selfUpdateHTTP
+	selfUpdateAPI = srv.URL + "/releases/latest"
+	selfUpdateHTTP = srv.Client()
+	t.Cleanup(func() {
+		selfUpdateAPI, selfUpdateHTTP = oldAPI, oldHTTP
+	})
+}
+
+func tarGzArchive(t *testing.T, files map[string][]byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for name, body := range files {
+		mode := int64(0o644)
+		if name == "pigo" || name == "pigo.exe" {
+			mode = 0o755
+		}
+		hdr := &tar.Header{Name: name, Mode: mode, Size: int64(len(body))}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func zipArchiveBytes(t *testing.T, files map[string][]byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range files {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func assertFile(t *testing.T, path, want string) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Fatalf("%s = %q", path, got)
 	}
 }

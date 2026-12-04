@@ -6,6 +6,7 @@ Most names use the `PIGO_` prefix. Span export also reads standard
 | Variable | Purpose |
 | --- | --- |
 | `PIGO_CODING_AGENT_DIR` | Config root (default `~/.pigo/agent`) |
+| `PIGO_PACKAGE_DIR` | Directory of `README.md`, `docs/`, and `examples/` used in the system prompt (default: directory of the executable) |
 | `PIGO_CODING_AGENT_SESSION_DIR` | Session directory override |
 | `PIGO_PROVIDER` / `PIGO_MODEL` / `PIGO_REASONING_LEVEL` | Settings overlays; also injected into bash |
 | `PIGO_SESSION_ID` / `PIGO_SESSION_FILE` | Injected into bash for the active session |

@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -94,11 +95,18 @@ func runSelfUpdate(ctx context.Context, dest string, force bool) error {
 	if err := verifySelfUpdateChecksum(string(sums), asset, raw); err != nil {
 		return err
 	}
-	bin, err := extractSelfUpdateBinary(raw, strings.HasSuffix(strings.ToLower(asset), ".zip"))
+	bin, shipped, err := extractSelfUpdate(raw, strings.HasSuffix(strings.ToLower(asset), ".zip"))
 	if err != nil {
 		return err
 	}
-	if err := installSelfUpdateBinary(dest, bin); err != nil {
+	resolved := dest
+	if link, err := filepath.EvalSymlinks(dest); err == nil {
+		resolved = link
+	}
+	if err := installShippedFiles(filepath.Dir(resolved), shipped); err != nil {
+		return err
+	}
+	if err := installSelfUpdateBinary(resolved, bin); err != nil {
 		return err
 	}
 	fmt.Printf("Updated pigo from %s to %s\n", version.Version, tag)
@@ -166,63 +174,275 @@ func verifySelfUpdateChecksum(sums, asset string, raw []byte) error {
 	return nil
 }
 
-func extractSelfUpdateBinary(raw []byte, zipArchive bool) ([]byte, error) {
+func extractSelfUpdate(raw []byte, zipArchive bool) ([]byte, map[string][]byte, error) {
 	if zipArchive {
-		return extractNamedFileZip(raw, "pigo.exe", "pigo")
+		return extractSelfUpdateZip(raw)
 	}
-	return extractNamedFileTarGz(raw, "pigo", "pigo.exe")
+	return extractSelfUpdateTarGz(raw)
 }
 
-func extractNamedFileTarGz(raw []byte, names ...string) ([]byte, error) {
+func extractSelfUpdateTarGz(raw []byte) ([]byte, map[string][]byte, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = gz.Close() }()
 	tr := tar.NewReader(gz)
-	want := map[string]bool{}
-	for _, n := range names {
-		want[n] = true
-	}
+	var bin []byte
+	shipped := map[string][]byte{}
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		base := filepath.Base(hdr.Name)
-		if !want[base] {
+		rel, err := classifyArchivePath(hdr.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if rel == "" {
 			continue
 		}
-		return io.ReadAll(tr)
+		regular := hdr.Typeflag == tar.TypeReg || hdr.Typeflag == 0
+		if !regular {
+			continue
+		}
+		keepBin := bin == nil && isBinaryPath(rel)
+		if !keepBin && !isShippedPath(rel) {
+			continue
+		}
+		data, err := io.ReadAll(tr)
+		if err != nil {
+			return nil, nil, err
+		}
+		if keepBin {
+			bin = data
+			continue
+		}
+		shipped[rel] = data
 	}
-	return nil, fmt.Errorf("archive missing pigo binary")
+	if bin == nil {
+		return nil, nil, fmt.Errorf("archive missing pigo binary")
+	}
+	return bin, shipped, nil
 }
 
-func extractNamedFileZip(raw []byte, names ...string) ([]byte, error) {
+func extractSelfUpdateZip(raw []byte) ([]byte, map[string][]byte, error) {
 	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	want := map[string]bool{}
-	for _, n := range names {
-		want[n] = true
-	}
+	var bin []byte
+	shipped := map[string][]byte{}
 	for _, f := range zr.File {
-		if !want[filepath.Base(f.Name)] {
+		rel, err := classifyArchivePath(f.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if rel == "" || f.FileInfo().IsDir() {
+			continue
+		}
+		keepBin := bin == nil && isBinaryPath(rel)
+		if !keepBin && !isShippedPath(rel) {
 			continue
 		}
 		rc, err := f.Open()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		b, err := io.ReadAll(rc)
+		data, err := io.ReadAll(rc)
 		_ = rc.Close()
-		return b, err
+		if err != nil {
+			return nil, nil, err
+		}
+		if keepBin {
+			bin = data
+			continue
+		}
+		shipped[rel] = data
 	}
-	return nil, fmt.Errorf("archive missing pigo binary")
+	if bin == nil {
+		return nil, nil, fmt.Errorf("archive missing pigo binary")
+	}
+	return bin, shipped, nil
+}
+
+func classifyArchivePath(name string) (string, error) {
+	name = strings.ReplaceAll(name, `\`, "/")
+	if strings.HasPrefix(name, "/") || (len(name) >= 2 && name[1] == ':') {
+		return "", fmt.Errorf("pigo cannot self-update this installation: absolute archive path %q", name)
+	}
+	trimmed := strings.TrimPrefix(name, "./")
+	if trimmed == "" || strings.HasSuffix(trimmed, "/") {
+		return "", nil
+	}
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == ".." {
+			return "", fmt.Errorf("pigo cannot self-update this installation: archive path %q escapes the package directory", name)
+		}
+	}
+	clean := path.Clean(trimmed)
+	if clean == "." {
+		return "", nil
+	}
+	return clean, nil
+}
+
+func isShippedPath(rel string) bool {
+	switch rel {
+	case "README.md", "CHANGELOG.md":
+		return true
+	}
+	return strings.HasPrefix(rel, "docs/") || strings.HasPrefix(rel, "examples/")
+}
+
+func isBinaryPath(rel string) bool {
+	base := path.Base(rel)
+	return (base == "pigo" || base == "pigo.exe") && !isShippedPath(rel)
+}
+
+func installShippedFiles(dir string, shipped map[string][]byte) error {
+	if len(shipped) == 0 {
+		return nil
+	}
+	for _, tree := range []string{"docs", "examples"} {
+		if !archiveHasTree(shipped, tree) {
+			continue
+		}
+		if err := replaceArchiveTree(dir, tree, shipped); err != nil {
+			return err
+		}
+	}
+	for _, name := range []string{"README.md", "CHANGELOG.md"} {
+		data, ok := shipped[name]
+		if !ok {
+			continue
+		}
+		if err := installPlainFile(dir, name, data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func archiveHasTree(shipped map[string][]byte, tree string) bool {
+	prefix := tree + "/"
+	for rel := range shipped {
+		if strings.HasPrefix(rel, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func replaceArchiveTree(parent, tree string, shipped map[string][]byte) error {
+	dest := filepath.Join(parent, tree)
+	staging, err := os.MkdirTemp(parent, "."+tree+"-new-*")
+	if err != nil {
+		return err
+	}
+	cleanupStaging := true
+	defer func() {
+		if cleanupStaging {
+			_ = os.RemoveAll(staging)
+		}
+	}()
+	prefix := tree + "/"
+	for rel, data := range shipped {
+		if !strings.HasPrefix(rel, prefix) {
+			continue
+		}
+		out, err := pathWithin(staging, strings.TrimPrefix(rel, prefix))
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(out, data, 0o644); err != nil {
+			return err
+		}
+	}
+	backup := dest + ".old"
+	if err := removeAllNoFollow(backup); err != nil {
+		return err
+	}
+	moved := false
+	if _, err := os.Lstat(dest); err == nil {
+		if err := os.Rename(dest, backup); err != nil {
+			return err
+		}
+		moved = true
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.Rename(staging, dest); err != nil {
+		if moved {
+			_ = os.Rename(backup, dest)
+		}
+		return err
+	}
+	cleanupStaging = false
+	if moved {
+		return removeAllNoFollow(backup)
+	}
+	return nil
+}
+
+func installPlainFile(dir, name string, data []byte) error {
+	dest, err := pathWithin(dir, name)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".pigo-doc-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, dest); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return nil
+}
+
+func pathWithin(dir, rel string) (string, error) {
+	dest := filepath.Join(dir, filepath.FromSlash(rel))
+	back, err := filepath.Rel(dir, dest)
+	if err != nil || back == ".." || strings.HasPrefix(back, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("pigo cannot self-update this installation: refusing to write %s", rel)
+	}
+	return dest, nil
+}
+
+func removeAllNoFollow(target string) error {
+	info, err := os.Lstat(target)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return os.Remove(target)
+	}
+	return os.RemoveAll(target)
 }
 
 func installSelfUpdateBinary(dest string, bin []byte) error {

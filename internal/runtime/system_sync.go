@@ -26,6 +26,7 @@ func (e *Engine) promptSections() prompt.SectionSet {
 		ToolSnippets:   snippets,
 		ToolGuidelines: guidelines,
 		MCPServers:     e.mcpSection(),
+		PackageDir:     prompt.PackageDir(),
 	})
 }
 
