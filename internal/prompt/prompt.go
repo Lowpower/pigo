@@ -29,6 +29,9 @@ type Options struct {
 	Guidelines string
 	// MCPServers is the mcp_servers section. Empty omits it.
 	MCPServers string
+	// PackageDir is the directory that holds README.md, docs, and examples.
+	// The docs section records these paths even when the directory is missing.
+	PackageDir string
 }
 
 const defaultPreamble = "You are an expert coding assistant operating inside pigo, a coding agent harness. " +
@@ -60,6 +63,7 @@ func Collect(opts Options) SectionSet {
 		s.Set(SectionPreamble, defaultPreamble)
 		s.setTagged(SectionTools, toolList(opts.Tools, opts.ToolSnippets))
 		s.setTagged(SectionRules, buildRules(opts.Tools, opts.ToolGuidelines))
+		s.setTagged(SectionDocs, docsSection(opts.PackageDir))
 	}
 	if g := strings.TrimSpace(opts.Guidelines); g != "" {
 		s.setTagged(SectionGuidelines, g)
@@ -87,6 +91,39 @@ func Collect(opts Options) SectionSet {
 		s.setTagged(SectionMCPServers, text)
 	}
 	return s
+}
+
+// PackageDir is the directory of README.md, docs, and examples.
+// PIGO_PACKAGE_DIR wins. Otherwise it is the directory of the executable
+// after symlink resolution.
+func PackageDir() string {
+	if dir := strings.TrimSpace(os.Getenv("PIGO_PACKAGE_DIR")); dir != "" {
+		return dir
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return filepath.Dir(exe)
+}
+
+func docsSection(dir string) string {
+	slash := func(elem string) string {
+		return strings.ReplaceAll(filepath.Join(dir, elem), `\`, "/")
+	}
+	return strings.Join([]string{
+		"pigo documentation (read only when the user asks about pigo itself, its extensions, themes, skills, or TUI):",
+		"- Main documentation: " + slash("README.md"),
+		"- Additional docs: " + slash("docs"),
+		"- Examples: " + slash("examples") + " (extensions, skills, prompt templates, themes)",
+		"- When reading pigo docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory",
+		"- When asked about: extensions (docs/extensions.md, examples/extensions/), themes (docs/themes.md), skills (docs/skills.md), prompt templates (docs/prompt-templates.md), TUI (docs/usage.md), keybindings (docs/keybindings.md), providers (docs/providers.md), adding models (docs/models.md), pigo packages (docs/packages.md), environment variables (docs/environment.md), MCP servers (docs/mcp.md), codemode scripts and non-LLM models such as classifiers and image models (docs/codemode.md)",
+		"- When working on pigo topics, read the docs and examples, and follow .md cross-references before implementing",
+		"- Always read pigo .md files completely and follow links to related docs (e.g., docs/README.md)",
+	}, "\n")
 }
 
 func toolList(tools []ai.Tool, snippets map[string]string) string {

@@ -10,6 +10,7 @@ const (
 	SectionPreamble       = "preamble"
 	SectionTools          = "tools"
 	SectionRules          = "rules"
+	SectionDocs           = "docs"
 	SectionAddendum       = "addendum"
 	SectionGuidelines     = "guidelines"
 	SectionProjectContext = "project_context"
@@ -32,6 +33,7 @@ var SectionOrder = []string{
 	SectionAppend,
 	SectionTools,
 	SectionRules,
+	SectionDocs,
 	SectionAddendum,
 	SectionGuidelines,
 	SectionProjectContext,

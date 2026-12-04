@@ -305,6 +305,7 @@ func TestCollectDefaultPromptLayout(t *testing.T) {
 	}
 	opts := Options{
 		Cwd:            cwd,
+		PackageDir:     `C:\missing\pigo-pkg`,
 		Append:         []string{"extra rules"},
 		Tools:          toolsNamed("read", "custom", "bash", "write"),
 		ToolSnippets:   testSnippets,
@@ -330,6 +331,7 @@ func TestCollectDefaultPromptLayout(t *testing.T) {
 			"- Be concise in your responses\n" +
 			"- Show file paths clearly when working with files\n" +
 			"</rules>",
+		SectionDocs:     "<docs>\n" + docsSectionText("C:/missing/pigo-pkg") + "\n</docs>",
 		SectionAddendum: "<addendum>\nextra rules\n</addendum>",
 		SectionProjectContext: "<project_context>\n" +
 			"Project-specific instructions and guidelines:\n\n" +
@@ -348,7 +350,7 @@ func TestCollectDefaultPromptLayout(t *testing.T) {
 			t.Fatalf("section %s:\n%s\nwant:\n%s", name, gotMap[name], text)
 		}
 	}
-	order := []string{SectionPreamble, SectionTools, SectionRules, SectionAddendum, SectionProjectContext, SectionSkills, SectionCwd, SectionMCPServers}
+	order := []string{SectionPreamble, SectionTools, SectionRules, SectionDocs, SectionAddendum, SectionProjectContext, SectionSkills, SectionCwd, SectionMCPServers}
 	parts := make([]string, len(order))
 	for i, name := range order {
 		parts[i] = want[name]
@@ -418,8 +420,8 @@ func TestCollectCustomPromptSkipsToolsAndRules(t *testing.T) {
 	if custom.Get(SectionPreamble) != "only custom" {
 		t.Fatalf("preamble = %q", custom.Get(SectionPreamble))
 	}
-	if custom.Get(SectionTools) != "" || custom.Get(SectionRules) != "" {
-		t.Fatalf("custom prompt should not grow tools or rules: %v", custom.Map())
+	if custom.Get(SectionTools) != "" || custom.Get(SectionRules) != "" || custom.Get(SectionDocs) != "" {
+		t.Fatalf("custom prompt should not grow tools, rules, or docs: %v", custom.Map())
 	}
 	if custom.Get(SectionCwd) != "<cwd>\nC:/work/repo\n</cwd>" {
 		t.Fatalf("cwd = %q", custom.Get(SectionCwd))
@@ -440,6 +442,54 @@ func TestCollectIncludesGuidelines(t *testing.T) {
 	}
 }
 
+func TestSystemPromptFileOmitsDocsSection(t *testing.T) {
+	agent := t.TempDir()
+	if err := os.WriteFile(filepath.Join(agent, "SYSTEM.md"), []byte("global-system"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := Build(Options{AgentDir: agent, PackageDir: "/pkg"})
+	if !strings.Contains(got, "global-system") {
+		t.Fatalf("missing SYSTEM.md:\n%s", got)
+	}
+	if strings.Contains(got, "<docs>") || strings.Contains(got, "Main documentation:") {
+		t.Fatalf("SYSTEM.md should omit the docs section:\n%s", got)
+	}
+}
+
+func TestPackageDirPrefersEnv(t *testing.T) {
+	t.Setenv("PIGO_PACKAGE_DIR", ` /from-env `)
+	if got := PackageDir(); got != "/from-env" {
+		t.Fatalf("PackageDir=%q", got)
+	}
+}
+
+func TestPackageDirUsesResolvedExecutable(t *testing.T) {
+	t.Setenv("PIGO_PACKAGE_DIR", "  ")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	if got := PackageDir(); got != filepath.Dir(exe) {
+		t.Fatalf("PackageDir=%q want %q", got, filepath.Dir(exe))
+	}
+}
+
+func docsSectionText(dir string) string {
+	return strings.Join([]string{
+		"pigo documentation (read only when the user asks about pigo itself, its extensions, themes, skills, or TUI):",
+		"- Main documentation: " + dir + "/README.md",
+		"- Additional docs: " + dir + "/docs",
+		"- Examples: " + dir + "/examples (extensions, skills, prompt templates, themes)",
+		"- When reading pigo docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory",
+		"- When asked about: extensions (docs/extensions.md, examples/extensions/), themes (docs/themes.md), skills (docs/skills.md), prompt templates (docs/prompt-templates.md), TUI (docs/usage.md), keybindings (docs/keybindings.md), providers (docs/providers.md), adding models (docs/models.md), pigo packages (docs/packages.md), environment variables (docs/environment.md), MCP servers (docs/mcp.md), codemode scripts and non-LLM models such as classifiers and image models (docs/codemode.md)",
+		"- When working on pigo topics, read the docs and examples, and follow .md cross-references before implementing",
+		"- Always read pigo .md files completely and follow links to related docs (e.g., docs/README.md)",
+	}, "\n")
+}
+
 func TestBuildInjectsSkillsWithBashOnly(t *testing.T) {
 	got := Build(Options{
 		Skills: []skills.Skill{{Name: "demo", Description: "Do the demo", FilePath: "/tmp/SKILL.md"}},
@@ -456,4 +506,3 @@ func TestBuildInjectsSkillsWithBashOnly(t *testing.T) {
 		t.Fatalf("skills leaked without read/bash:\n%s", none)
 	}
 }
-
