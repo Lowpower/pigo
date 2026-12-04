@@ -37,6 +37,10 @@ With Go 1.27+:
 go install github.com/Lowpower/pigo/cmd/pigo@latest
 ```
 
+`go install` installs the binary only. Release archives place `README.md`,
+`CHANGELOG.md`, `docs/`, and `examples/` next to the binary. Point
+`PIGO_PACKAGE_DIR` at a source checkout so the model can read those files.
+
 Authenticate, then start a session in the project you want it to work on:
 
 ```bash
@@ -129,6 +133,9 @@ The Cloud Agent environment is described in [AGENTS.md](AGENTS.md).
 
 ## Distribution
 
-The binary ships as a release archive, or via `go install`. `pigo update` replaces that archive.
+Release archives ship the binary together with `README.md`, `CHANGELOG.md`,
+`docs/`, and `examples/`. `pigo update` replaces the binary and those files.
+`go install` installs the binary only; set `PIGO_PACKAGE_DIR` to a source
+checkout so the model can read the docs.
 
 `pigo server` and `pigo client` are part of pigo. They use a Unix socket and the same RPC as `--mode rpc`. See [server](docs/server.md).
