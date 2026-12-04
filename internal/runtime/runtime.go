@@ -122,6 +122,12 @@ type Engine struct {
 	steer      []ai.Message
 	follow     []ai.Message
 	compacting bool
+	// compactionQueue holds prompts typed while compaction is running, in
+	// submission order. finishCompaction moves them before compacting becomes
+	// false: into steer/follow when a turn is in flight, otherwise into
+	// compactionReady for the TUI to send.
+	compactionQueue []CompactionMessage
+	compactionReady []CompactionMessage
 	// activeToolNames is the session whitelist. nil means the default
 	// model-visible set, not every registered name.
 	activeToolNames []string
@@ -774,6 +780,125 @@ func (e *Engine) setCompacting(v bool) {
 	e.mu.Unlock()
 }
 
+// CompactionMessage is one prompt submitted while compaction is running.
+// Follow selects follow-up delivery; otherwise the prompt is steering.
+type CompactionMessage struct {
+	Text   string
+	Images []ai.ImageContent
+	Follow bool
+}
+
+// EnqueueCompaction appends a prompt while compaction is running.
+// It returns false when compaction is not running, or the prompt is empty.
+func (e *Engine) EnqueueCompaction(text string, images []ai.ImageContent, follow bool) bool {
+	if e == nil {
+		return false
+	}
+	text = strings.TrimSpace(text)
+	if text == "" && len(images) == 0 {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.compacting {
+		return false
+	}
+	e.compactionQueue = append(e.compactionQueue, CompactionMessage{
+		Text:   text,
+		Images: append([]ai.ImageContent(nil), images...),
+		Follow: follow,
+	})
+	return true
+}
+
+// CompactionPending is the compaction queue still waiting to be sent,
+// in submission order. Live items come before items already released
+// to the idle TUI.
+func (e *Engine) CompactionPending() []CompactionMessage {
+	if e == nil {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]CompactionMessage, 0, len(e.compactionQueue)+len(e.compactionReady))
+	out = append(out, e.compactionQueue...)
+	out = append(out, e.compactionReady...)
+	return out
+}
+
+// TakeCompactionPending removes every compaction prompt so the TUI can
+// put the text back in the editor.
+func (e *Engine) TakeCompactionPending() []CompactionMessage {
+	if e == nil {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := append([]CompactionMessage{}, e.compactionQueue...)
+	out = append(out, e.compactionReady...)
+	e.compactionQueue = nil
+	e.compactionReady = nil
+	return out
+}
+
+// TakeCompactionReady removes prompts left for an idle TUI after compaction.
+// A second call is empty.
+func (e *Engine) TakeCompactionReady() []CompactionMessage {
+	if e == nil {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := e.compactionReady
+	e.compactionReady = nil
+	return out
+}
+
+// RestoreCompactionReady puts prompts back at the front of the idle queue
+// when the TUI could not send them.
+func (e *Engine) RestoreCompactionReady(items []CompactionMessage) {
+	if e == nil || len(items) == 0 {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.compactionReady = append(append([]CompactionMessage{}, items...), e.compactionReady...)
+}
+
+// finishCompaction delivers queued prompts and clears the compacting flag
+// under one lock, so a prompt cannot arrive in the gap between the two.
+func (e *Engine) finishCompaction() {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	queued := e.compactionQueue
+	e.compactionQueue = nil
+	delivered := false
+	// busy covers the agent loop, including PrepareNextTurn. runStarting covers
+	// MaybeCompact before the loop exists. After agent_end, overflow compaction
+	// leaves the prompts for the TUI: the continue path moves them onto the
+	// live queues, and an idle settle sends them.
+	if e.busy || e.runStarting {
+		for _, item := range queued {
+			msg := ai.Message{Role: ai.RoleUser, Content: item.Text, Images: item.Images}
+			if item.Follow {
+				e.follow = append(e.follow, msg)
+			} else {
+				e.steer = append(e.steer, msg)
+			}
+		}
+		delivered = len(queued) > 0
+	} else if len(queued) > 0 {
+		e.compactionReady = append(e.compactionReady, queued...)
+	}
+	e.compacting = false
+	e.mu.Unlock()
+	if delivered {
+		e.emitQueueUpdate()
+	}
+}
+
 func (e *Engine) pendingCount() int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -887,7 +1012,7 @@ func (e *Engine) runCompaction(ctx context.Context, reason string, msgs []ai.Mes
 	}()
 
 	e.setCompacting(true)
-	defer e.setCompacting(false)
+	defer e.finishCompaction()
 	var path []session.Entry
 	if e.Opts.Session != nil {
 		path = e.Opts.Session.GetBranch("")

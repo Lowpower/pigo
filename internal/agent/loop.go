@@ -277,6 +277,12 @@ func runLoop(ctx context.Context, sf ai.StreamFn, reqCtx ai.Context, exec ToolEx
 			} else if len(toolResults) > 0 && cfg.PrepareNextTurn != nil {
 				next := cfg.PrepareNextTurn(turnCtx, toAIMessages(transcript))
 				transcript = transcriptFromAI(next)
+				// Compaction runs inside PrepareNextTurn, after this turn's
+				// steering drain. Messages queued during that compaction have
+				// to join the next provider call, not the turn after it.
+				if extra := drainQueue(cfg.Steering); len(extra) > 0 {
+					pending = append(pending, extra...)
+				}
 			}
 		}()
 		if outcome == turnAbort {
