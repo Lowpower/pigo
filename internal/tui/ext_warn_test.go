@@ -49,6 +49,8 @@ func TestStartupShowsExtensionOverrideWarning(t *testing.T) {
 
 	m := New(testCfg())
 	m.engine = eng
+	// A long test-binary path wraps inside `tool "read"` at the default width.
+	m.width = 500
 	view := strings.ReplaceAll(m.View(), "\n", "")
 	if !strings.Contains(view, os.Args[0]) || !strings.Contains(view, `tool "read"`) {
 		t.Fatalf("startup missing override warning:\n%s", m.View())

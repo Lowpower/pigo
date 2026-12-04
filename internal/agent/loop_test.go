@@ -656,3 +656,65 @@ func TestLoopMalformedToolArguments(t *testing.T) {
 		}
 	})
 }
+
+func TestLoopDrainsSteeringQueuedDuringPrepareNextTurn(t *testing.T) {
+	var phase atomic.Int32
+	var second, third []ai.Message
+	var calls atomic.Int32
+	provider := func(ctx context.Context, req ai.Context, _ ai.Options) (*ai.EventStream, error) {
+		n := calls.Add(1)
+		switch n {
+		case 1:
+			return ai.EmitMessage(ctx, toolCallMessage("tu_1", "read", map[string]any{"path": "a"})), nil
+		case 2:
+			second = append([]ai.Message(nil), req.Messages...)
+			return ai.EmitMessage(ctx, textMessage("mid")), nil
+		default:
+			third = append([]ai.Message(nil), req.Messages...)
+			return ai.EmitMessage(ctx, textMessage("done")), nil
+		}
+	}
+	exec := ToolFunc(func(context.Context, ToolCall) (string, bool) { return "file body", false })
+	Run(context.Background(), provider, ai.Context{
+		Messages: []ai.Message{{Role: ai.RoleUser, Content: "read it"}},
+	}, exec, Config{
+		Model: "test",
+		PrepareNextTurn: func(_ context.Context, msgs []ai.Message) []ai.Message {
+			phase.Store(1)
+			return msgs
+		},
+		Steering: func() []ai.Message {
+			if phase.Load() != 1 {
+				return nil
+			}
+			phase.Store(2)
+			return []ai.Message{{Role: ai.RoleUser, Content: "during compact"}}
+		},
+		FollowUp: func() []ai.Message {
+			if phase.Load() != 2 {
+				return nil
+			}
+			phase.Store(3)
+			return []ai.Message{{Role: ai.RoleUser, Content: "after compact follow"}}
+		},
+	}).Collect()
+
+	if !messagesContain(second, "during compact") {
+		t.Fatalf("second turn missed steering queued during prepare: %+v", second)
+	}
+	if messagesContain(second, "after compact follow") {
+		t.Fatalf("follow-up was injected into the tool turn: %+v", second)
+	}
+	if !messagesContain(third, "after compact follow") {
+		t.Fatalf("third turn missed follow-up: %+v", third)
+	}
+}
+
+func messagesContain(msgs []ai.Message, text string) bool {
+	for _, m := range msgs {
+		if m.Content == text {
+			return true
+		}
+	}
+	return false
+}

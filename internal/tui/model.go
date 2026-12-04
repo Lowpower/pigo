@@ -350,6 +350,25 @@ func (m Model) framedEditor() string {
 	return m.renderEditorTopBorder(w) + "\n" + inner + "\n" + bar
 }
 
+func (m Model) compactionQueueView() string {
+	if m.engine == nil {
+		return ""
+	}
+	items := m.engine.CompactionPending()
+	if len(items) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(items))
+	for _, item := range items {
+		label := "steering"
+		if item.Follow {
+			label = "follow-up"
+		}
+		lines = append(lines, label+": "+item.Text)
+	}
+	return m.metaStyle.Render(strings.Join(lines, "\n"))
+}
+
 func (m Model) themeOpts(name string) theme.LoadOptions {
 	opt := theme.LoadOptions{Name: name, NoDiscovery: true}
 	if m.termColorsOK {
@@ -857,6 +876,9 @@ func (m Model) queueFollowUp() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	images := extractImages(text)
+	if next, handled := m.queueDuringCompaction(text, images, true); handled {
+		return next, nil
+	}
 	m.editor.Reset()
 	if !m.running {
 		return m.startTurn(text, images)
@@ -909,6 +931,9 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	images := extractImages(text)
+	if next, handled := m.queueDuringCompaction(text, images, false); handled {
+		return next, nil
+	}
 	if command, exclude, ok := parseBang(text); ok {
 		m.editor.AddHistory(text)
 		m.editor.Reset()
@@ -940,6 +965,77 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m.startTurn(text, images)
+}
+
+// compacting reports a manual or automatic compaction the user can still type into.
+func (m Model) compacting() bool {
+	if m.border.kind == statusCompact {
+		return true
+	}
+	return m.engine != nil && m.engine.Compacting()
+}
+
+// queueDuringCompaction keeps a prompt typed during compaction.
+// Extension commands run immediately. Everything else, including builtin
+// slash commands and bang lines, is stored and replayed after compaction.
+func (m Model) queueDuringCompaction(text string, images []ai.ImageContent, follow bool) (Model, bool) {
+	if strings.TrimSpace(text) == "" || !m.compacting() {
+		return m, false
+	}
+	if cmd, ok := slash.Parse(text); ok && m.engine != nil && m.engine.DispatchCommand(cmd.Name, cmd.Rest) {
+		m.editor.Reset()
+		m.complete.hide()
+		return m, true
+	}
+	if m.engine != nil && m.engine.EnqueueCompaction(text, images, follow) {
+		m.editor.AddHistory(text)
+		m.editor.Reset()
+		m.complete.hide()
+		m.appendMeta("Queued message for after compaction")
+		return m, true
+	}
+	m.appendMeta("Cannot submit a prompt while compaction is in progress.")
+	return m, true
+}
+
+// flushCompactionReady sends prompts left by an idle compaction.
+// The first keeps its steer or follow-up mode. The rest join that turn's
+// queues. A turn that is already running owns the engine queues instead.
+func (m Model) flushCompactionReady() (tea.Model, tea.Cmd) {
+	if m.running || m.engine == nil || m.engine.Compacting() {
+		return m, nil
+	}
+	items := m.engine.TakeCompactionReady()
+	if len(items) == 0 {
+		return m, nil
+	}
+	if m.border.kind == statusBranch {
+		m.engine.RestoreCompactionReady(items)
+		m.appendMeta("Cannot submit a prompt while a branch summary is in progress.")
+		return m, nil
+	}
+	first := items[0]
+	m.editor.SetValue(first.Text)
+	var next tea.Model
+	var cmd tea.Cmd
+	if first.Follow {
+		next, cmd = m.queueFollowUp()
+	} else {
+		next, cmd = m.submit()
+	}
+	done := next.(Model)
+	if done.editor.Value() == first.Text && !done.running && !done.bashRunning {
+		done.engine.RestoreCompactionReady(items)
+		return done, cmd
+	}
+	for _, item := range items[1:] {
+		if item.Follow {
+			done.engine.PushFollowImages(item.Text, item.Images)
+		} else {
+			done.engine.PushSteerImages(item.Text, item.Images)
+		}
+	}
+	return done, cmd
 }
 
 func (m Model) startNewSession() (tea.Model, tea.Cmd) {
@@ -1558,6 +1654,7 @@ func (m Model) handleAfterAgentEnd(msg afterAgentEndMsg) (tea.Model, tea.Cmd) {
 	m.clearBorder(statusRetry)
 	m.clearBorder(statusCompact)
 	if msg.again && m.engine != nil {
+		m.deliverCompactionToQueues()
 		m.history = msg.hist
 		m.retryPrefix = len(msg.hist)
 		ctx, cancel := context.WithCancel(context.Background())
@@ -1572,6 +1669,7 @@ func (m Model) handleAfterAgentEnd(msg afterAgentEndMsg) (tea.Model, tea.Cmd) {
 		return m, waitForAgentEvent(m.agentEvents)
 	}
 	if m.engine != nil && m.engine.BeforeSettle(m.turnCtx()) {
+		m.deliverCompactionToQueues()
 		m.history = m.engine.History()
 		m.retryPrefix = len(m.history)
 		ctx, cancel := context.WithCancel(context.Background())
@@ -1600,6 +1698,12 @@ func (m Model) handleAfterAgentEnd(msg afterAgentEndMsg) (tea.Model, tea.Cmd) {
 		m.pendingNav = nil
 		return m.applyTreeNav(nav.target, nav.summarize, nav.custom, nav.replace)
 	}
+	next, cmd := m.flushCompactionReady()
+	flushed := next.(Model)
+	if cmd != nil || flushed.running || flushed.bashRunning {
+		return flushed, cmd
+	}
+	m = flushed
 	if len(m.queued) > 0 {
 		next := m.queued[0]
 		m.queued = m.queued[1:]
@@ -1608,26 +1712,46 @@ func (m Model) handleAfterAgentEnd(msg afterAgentEndMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// deliverCompactionToQueues moves prompts released by compaction onto the
+// live steer and follow-up queues before a continued turn drains them.
+func (m *Model) deliverCompactionToQueues() {
+	if m.engine == nil {
+		return
+	}
+	for _, item := range m.engine.TakeCompactionReady() {
+		if item.Follow {
+			m.engine.PushFollowImages(item.Text, item.Images)
+		} else {
+			m.engine.PushSteerImages(item.Text, item.Images)
+		}
+	}
+}
+
 func (m Model) handleCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 	m.clearBorder(statusCompact)
-	note := func(s string) (tea.Model, tea.Cmd) {
-		m.appendMeta(s)
-		return m, nil
-	}
+	// History is applied before the queued prompts are sent, so the new turn
+	// sees the compacted transcript. compaction_end can arrive before this
+	// message; flushing there would start the turn on the pre-compact history.
+	var note string
 	if msg.err != nil {
 		if errors.Is(msg.err, context.Canceled) || errors.Is(msg.err, compaction.ErrSummarizeAborted) {
-			return note("Compaction cancelled")
+			note = "Compaction cancelled"
+		} else {
+			note = "compact error: " + msg.err.Error()
 		}
-		return note("compact error: " + msg.err.Error())
+	} else if msg.summary == "" {
+		note = "compaction not needed"
+	} else {
+		m.history = msg.history
+		if fe, ok := foldUserEntry(compaction.SummaryPrefix + msg.summary + compaction.SummarySuffix); ok {
+			m.transcript = append(m.transcript, fe)
+		}
+		note = "compacted history"
 	}
-	if msg.summary == "" {
-		return note("compaction not needed")
+	if note != "" {
+		m.appendMeta(note)
 	}
-	m.history = msg.history
-	if fe, ok := foldUserEntry(compaction.SummaryPrefix + msg.summary + compaction.SummarySuffix); ok {
-		m.transcript = append(m.transcript, fe)
-	}
-	return note("compacted history")
+	return m.flushCompactionReady()
 }
 
 func (m *Model) noteThinkingDrop(msg *ai.AssistantMessage) {
@@ -1738,6 +1862,10 @@ func (m Model) screenView() string {
 func (m Model) viewDock() string {
 	var dock strings.Builder
 	dock.WriteString(m.widgets("aboveEditor"))
+	if q := m.compactionQueueView(); q != "" {
+		dock.WriteString(q)
+		dock.WriteByte('\n')
+	}
 	if m.extCustomDock != nil && !m.extCustomDock.hidden {
 		dock.WriteString(m.extCustomView(m.extCustomDock))
 		dock.WriteString("\n")
@@ -1882,6 +2010,11 @@ func (m Model) turnBusy() bool {
 func (m *Model) restoreQueuedToEditor() {
 	var parts []string
 	if m.engine != nil {
+		for _, item := range m.engine.TakeCompactionPending() {
+			if strings.TrimSpace(item.Text) != "" {
+				parts = append(parts, item.Text)
+			}
+		}
 		s, f := m.engine.TakeQueues()
 		parts = append(parts, s...)
 		parts = append(parts, f...)
