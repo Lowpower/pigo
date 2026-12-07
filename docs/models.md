@@ -15,9 +15,10 @@ Thinking levels: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.
 Per-level token budgets: `settings.thinkingBudgets`. Per-model defaults:
 `settings.modelThinkingLevels`.
 
-Ctrl+P / Shift+Ctrl+P cycle models that match `--models` and
-`settings.enabledModels`. `/scoped-models` edits that list. `/model` opens the
-selector. `/llama` manages a llama.cpp router.
+A new session starts on the first model that matches `--models` or
+`settings.enabledModels`. Ctrl+P / Shift+Ctrl+P cycle that list.
+`/scoped-models` edits it. `/model` opens the selector. `/llama` manages a
+llama.cpp router. Continuing or resuming a session keeps that session's model.
 
 ## Catalog
 

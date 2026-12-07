@@ -44,7 +44,7 @@ the version and key hints, hide the model scope and loaded resources).
 | `--fork <path\|id>` | Fork a session into a new file |
 | `--name`, `-n` | Session display name |
 | `--provider` / `--model` / `--thinking` | Model selection; thinking: `off\|minimal\|low\|medium\|high\|xhigh\|max` |
-| `--models` | Comma-separated patterns for Ctrl+P cycling |
+| `--models` | Comma-separated patterns. A new session starts on the first match; Ctrl+P cycles the list |
 | `--system-prompt` / `--append-system-prompt` | Replace or append system prompt (repeatable; text or file path) |
 | `--no-context-files`, `-nc` | Skip `AGENTS.md` / `CLAUDE.md` |
 | `--no-skills`, `-ns` / `--skill` | Disable skills or add extra skill paths |

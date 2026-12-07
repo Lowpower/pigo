@@ -940,6 +940,7 @@ func TestNewPicksAuthenticatedOpenAI(t *testing.T) {
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
 	t.Setenv("OPENCODE_API_KEY", "")
 	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("ANT_LING_API_KEY", "")
 	t.Setenv("AWS_BEARER_TOKEN_BEDROCK", "")
 	t.Setenv("AWS_PROFILE", "")
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
@@ -960,6 +961,156 @@ func TestNewPicksAuthenticatedOpenAI(t *testing.T) {
 	if e.Opts.Config.ResolvedModel() == "" {
 		t.Fatal("expected openai default model")
 	}
+}
+
+func TestNewScopedModelBeatsSavedDefault(t *testing.T) {
+	clearCompetingProviderEnv(t)
+	t.Setenv("ANTHROPIC_API_KEY", "sk-a")
+	t.Setenv("OPENAI_API_KEY", "sk-o")
+	e := newQuietEngine(t, Options{
+		Models: []string{"anthropic/claude-sonnet-4-5", "openai/gpt-4o"},
+		Config: config.Config{
+			Provider: "openai", Model: "gpt-4o",
+			DefaultProvider: "openai", DefaultModel: "gpt-4o",
+			Thinking: "medium",
+		},
+	})
+	if e.Provider != "anthropic" || e.Opts.Config.ResolvedModel() != "claude-sonnet-4-5" {
+		t.Fatalf("provider=%s model=%s", e.Provider, e.Opts.Config.ResolvedModel())
+	}
+	if e.Opts.Config.Thinking != "medium" {
+		t.Fatalf("thinking = %q", e.Opts.Config.Thinking)
+	}
+	for _, w := range e.ModelWarnings() {
+		if strings.Contains(w, "no longer in the catalog") {
+			t.Fatalf("unused saved model warned: %v", e.ModelWarnings())
+		}
+	}
+}
+
+func TestNewScopedThinkingLevel(t *testing.T) {
+	clearCompetingProviderEnv(t)
+	t.Setenv("ANTHROPIC_API_KEY", "sk-a")
+	e := newQuietEngine(t, Options{
+		Models: []string{"anthropic/claude-sonnet-4-5:high"},
+		Config: config.Config{
+			Provider: "anthropic", Model: "claude-opus-4-8",
+			Thinking: "medium",
+		},
+	})
+	if e.Provider != "anthropic" || e.Opts.Config.ResolvedModel() != "claude-sonnet-4-5" {
+		t.Fatalf("provider=%s model=%s", e.Provider, e.Opts.Config.ResolvedModel())
+	}
+	if e.Opts.Config.Thinking != "high" {
+		t.Fatalf("thinking = %q, want high", e.Opts.Config.Thinking)
+	}
+}
+
+func TestNewScopedUsesModelThinkingLevelThenDefault(t *testing.T) {
+	clearCompetingProviderEnv(t)
+	t.Setenv("ANTHROPIC_API_KEY", "sk-a")
+	e := newQuietEngine(t, Options{
+		Models: []string{"anthropic/claude-sonnet-4-5"},
+		Config: config.Config{
+			Provider:            "openai",
+			Model:               "gpt-4o",
+			Thinking:            "medium",
+			ModelThinkingLevels: map[string]string{"anthropic/claude-sonnet-4-5": "low"},
+		},
+	})
+	if e.Opts.Config.ResolvedModel() != "claude-sonnet-4-5" || e.Opts.Config.Thinking != "low" {
+		t.Fatalf("model=%s thinking=%s", e.Opts.Config.ResolvedModel(), e.Opts.Config.Thinking)
+	}
+
+	e2 := newQuietEngine(t, Options{
+		Models: []string{"anthropic/claude-sonnet-4-5"},
+		Config: config.Config{
+			Provider: "openai", Model: "gpt-4o",
+			Thinking: "xhigh",
+		},
+	})
+	if e2.Opts.Config.Thinking != "xhigh" {
+		t.Fatalf("thinking = %q, want default xhigh", e2.Opts.Config.Thinking)
+	}
+}
+
+func TestNewWarnsWhenSavedModelLeavesCatalog(t *testing.T) {
+	clearCompetingProviderEnv(t)
+	t.Setenv("ANTHROPIC_API_KEY", "sk-a")
+	e := newQuietEngine(t, Options{
+		Config: config.Config{Provider: "anthropic", Model: "removed-model-id", Thinking: "medium"},
+	})
+	want := models.DefaultID("anthropic")
+	if e.Provider != "anthropic" || e.Opts.Config.ResolvedModel() != want {
+		t.Fatalf("provider=%s model=%s, want anthropic/%s", e.Provider, e.Opts.Config.ResolvedModel(), want)
+	}
+	warns := e.ModelWarnings()
+	if len(warns) != 1 || !strings.Contains(warns[0], "no longer in the catalog") || !strings.Contains(warns[0], "removed-model-id") || !strings.Contains(warns[0], want) {
+		t.Fatalf("warnings = %v", warns)
+	}
+}
+
+func TestNewSkipsUnauthenticatedSavedModelQuietly(t *testing.T) {
+	clearCompetingProviderEnv(t)
+	t.Setenv("OPENAI_API_KEY", "sk-o")
+	e := newQuietEngine(t, Options{
+		Config: config.Config{Provider: "anthropic", Model: "claude-sonnet-4-5", Thinking: "medium"},
+	})
+	if e.Provider != "openai" {
+		t.Fatalf("provider = %q", e.Provider)
+	}
+	for _, w := range e.ModelWarnings() {
+		if strings.Contains(w, "no longer in the catalog") || strings.Contains(w, "not registered") {
+			t.Fatalf("warnings = %v", w)
+		}
+	}
+}
+
+func TestNewContinueIgnoresScopedModel(t *testing.T) {
+	clearCompetingProviderEnv(t)
+	t.Setenv("ANTHROPIC_API_KEY", "sk-a")
+	t.Setenv("OPENAI_API_KEY", "sk-o")
+	dir := t.TempDir()
+	sess := session.New(dir, dir)
+	if _, err := sess.AppendModelChange("openai", "gpt-4o"); err != nil {
+		t.Fatal(err)
+	}
+	e := newQuietEngine(t, Options{
+		AgentDir:   dir,
+		Continuing: true,
+		Session:    sess,
+		Models:     []string{"anthropic/claude-sonnet-4-5:high"},
+		Config: config.Config{
+			Provider: "anthropic", Model: "claude-sonnet-4-5",
+			Thinking: "medium",
+		},
+	})
+	if e.Provider != "openai" || e.Opts.Config.ResolvedModel() != "gpt-4o" {
+		t.Fatalf("provider=%s model=%s", e.Provider, e.Opts.Config.ResolvedModel())
+	}
+	if e.Opts.Config.Thinking != "medium" {
+		t.Fatalf("thinking = %q, want session to keep medium", e.Opts.Config.Thinking)
+	}
+}
+
+func newQuietEngine(t *testing.T, opts Options) *Engine {
+	t.Helper()
+	if opts.Cwd == "" {
+		opts.Cwd = t.TempDir()
+	}
+	if opts.AgentDir == "" {
+		opts.AgentDir = t.TempDir()
+	}
+	opts.Offline = true
+	opts.NoTools = true
+	opts.NoSkills = true
+	opts.NoExtensions = true
+	e, err := New(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { e.Close() })
+	return e
 }
 
 func TestNewHonorsCLIProvider(t *testing.T) {
@@ -1081,7 +1232,7 @@ func clearCompetingProviderEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
 		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_OAUTH_TOKEN",
-		"OPENCODE_API_KEY", "GEMINI_API_KEY",
+		"OPENCODE_API_KEY", "GEMINI_API_KEY", "ANT_LING_API_KEY",
 		"AWS_BEARER_TOKEN_BEDROCK", "AWS_PROFILE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
 	} {
 		t.Setenv(key, "")

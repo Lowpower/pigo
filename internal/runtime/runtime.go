@@ -58,16 +58,18 @@ type Options struct {
 	// TrustOverride is the CLI --approve / --no-approve choice, when set.
 	TrustOverride *bool
 	// TrustDefault is defaultProjectTrust (ask, always, never) for later cwd changes.
-	TrustDefault   string
-	ContextWindow  int
-	NoPromptTpls   bool
-	PromptPaths    []string
-	ThemePaths     []string // --theme files or directories
-	NoThemes       bool     // --no-themes: skip agentDir/cwd discovery
-	Models         []string // --models cycling list
-	CLIProvider    string
-	CLIModel       string
-	CLIThinking    string
+	TrustDefault  string
+	ContextWindow int
+	NoPromptTpls  bool
+	PromptPaths   []string
+	ThemePaths    []string // --theme files or directories
+	NoThemes      bool     // --no-themes: skip agentDir/cwd discovery
+	Models        []string // --models cycling list
+	CLIProvider   string
+	CLIModel      string
+	CLIThinking   string
+	// Continuing is -c / -r. A scoped list does not choose the startup model.
+	Continuing     bool
 	CatalogBaseURL string
 	Offline        bool
 	SessionDir     string
@@ -99,8 +101,8 @@ type Engine struct {
 	// skillWarnings are the latest skill-load warnings.
 	skillWarnings []string
 	// modelWarnings are startup model warnings without a "Warning:" prefix.
-	// They cover ambiguous --models / enabledModels patterns and a saved model
-	// whose provider never registered.
+	// They cover ambiguous --models / enabledModels patterns, a saved model
+	// whose provider never registered, and a saved id that left the catalog.
 	modelWarnings []string
 	// extLoadWarnings are extension spawn failures and built-in tool or flag overrides.
 	extLoadWarnings []string
@@ -348,25 +350,44 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 }
 
 // resolveInitialModel picks the session model after extension providers and
-// their credentials are registered. A saved provider that never registered
-// falls back to the next authenticated model, with one warning.
+// their credentials are registered. A saved provider that never registered,
+// or a saved model id that left the catalog, falls back to the next
+// authenticated model, with one warning.
 func (e *Engine) resolveInitialModel() {
 	opts := e.Opts
 	savedProvider := opts.Config.ResolvedProvider()
 	savedModel := opts.Config.ResolvedModel()
-	picked := models.PickInitial(models.PickOpts{
-		CLIProvider:   opts.CLIProvider,
-		CLIModel:      opts.CLIModel,
-		SavedProvider: savedProvider,
-		SavedModel:    savedModel,
-		Authenticated: auth.AuthenticatedIDs(auth.Open(opts.AgentDir)),
-	})
+	authed := auth.AuthenticatedIDs(auth.Open(opts.AgentDir))
+	authSet := map[string]bool{}
+	for _, id := range authed {
+		authSet[id] = true
+	}
+	_, savedFound := models.Lookup(savedProvider, savedModel)
 	_, registered := models.LookupProvider(savedProvider)
 	llamaBlocked := e.disableLlama && savedProvider == llama.ProviderID
 	if llamaBlocked {
 		registered = false
 	}
-	savedMissing := savedProvider != "" && opts.CLIProvider == "" && !registered
+	restores := e.sessionHasModelSelection()
+	useScoped := opts.CLIProvider == "" && !opts.Continuing && !restores && len(e.Scoped) > 0
+	var picked models.Model
+	scopedThinking := ""
+	if useScoped {
+		picked = e.Scoped[0].Model
+		scopedThinking = e.Scoped[0].Thinking
+	} else {
+		picked = models.PickInitial(models.PickOpts{
+			CLIProvider:   opts.CLIProvider,
+			CLIModel:      opts.CLIModel,
+			SavedProvider: savedProvider,
+			SavedModel:    savedModel,
+			Authenticated: authed,
+		})
+	}
+	savedMissing := savedProvider != "" && opts.CLIProvider == "" && !useScoped && !registered
+	// A removed id is warned only when that fallback stays the startup model.
+	// Continue, resume, and a session selection replace it afterwards.
+	catalogMiss := savedProvider != "" && savedModel != "" && opts.CLIProvider == "" && !useScoped && registered && authSet[savedProvider] && !savedFound && !restores
 
 	provider := picked.Provider
 	modelID := picked.ID
@@ -375,7 +396,7 @@ func (e *Engine) resolveInitialModel() {
 		modelID = ""
 	}
 	if provider == "" {
-		if savedMissing || savedProvider == "" {
+		if savedMissing || savedProvider == "" || catalogMiss {
 			provider = "anthropic"
 			modelID = models.DefaultID("anthropic")
 		} else {
@@ -386,19 +407,24 @@ func (e *Engine) resolveInitialModel() {
 	if savedMissing && !llamaBlocked {
 		e.modelWarnings = append(e.modelWarnings, savedModelUnavailableWarning(savedProvider, savedModel, provider, modelID, opts))
 	}
+	if catalogMiss {
+		e.modelWarnings = append(e.modelWarnings, savedModelRemovedWarning(savedProvider, savedModel, provider, modelID))
+	}
 	if e.disableLlama && provider != llama.ProviderID && (llamaBlocked || opts.CLIProvider == llama.ProviderID) {
 		e.modelWarnings = append(e.modelWarnings, llamaDisabledWarning(provider, modelID))
 	}
-	if provider != "" && (picked.Provider != "" || savedMissing) {
+	if provider != "" && (picked.Provider != "" || savedMissing || catalogMiss) {
 		e.Opts.Config.Provider = provider
 		e.Opts.Config.DefaultProvider = provider
 	}
-	if modelID != "" && (picked.ID != "" || savedMissing) {
+	if modelID != "" && (picked.ID != "" || savedMissing || catalogMiss) {
 		e.Opts.Config.Model = modelID
 		e.Opts.Config.DefaultModel = modelID
 	}
 	if opts.CLIThinking == "" {
-		if lvl := e.Opts.Config.ModelThinkingLevel(provider, e.Opts.Config.ResolvedModel()); lvl != "" {
+		if useScoped && scopedThinking != "" {
+			e.Opts.Config.Thinking = scopedThinking
+		} else if lvl := e.Opts.Config.ModelThinkingLevel(provider, e.Opts.Config.ResolvedModel()); lvl != "" {
 			e.Opts.Config.Thinking = lvl
 		}
 	}
@@ -415,6 +441,28 @@ func (e *Engine) resolveInitialModel() {
 		MaxDelay:   e.Opts.Config.ProviderRetryMaxDelay(),
 	})
 	e.Provider = provider
+}
+
+// sessionHasModelSelection reports a branch model that restoreSessionSelection
+// will apply after this pick. Scoped startup must not run ahead of it.
+func (e *Engine) sessionHasModelSelection() bool {
+	if e == nil || e.Opts.Session == nil {
+		return false
+	}
+	_, _, ok := session.BranchSelection(e.Opts.Session.GetBranch(""), nil)
+	return ok
+}
+
+func savedModelRemovedWarning(savedProvider, savedModel, fallbackProvider, fallbackModel string) string {
+	saved := savedProvider
+	if savedModel != "" {
+		saved += "/" + savedModel
+	}
+	using := fallbackProvider
+	if fallbackModel != "" {
+		using += "/" + fallbackModel
+	}
+	return fmt.Sprintf("saved model %s is unavailable because it is no longer in the catalog. Using %s.", saved, using)
 }
 
 func savedModelUnavailableWarning(savedProvider, savedModel, fallbackProvider, fallbackModel string, opts Options) string {
