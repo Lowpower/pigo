@@ -25,7 +25,6 @@ import (
 	"github.com/Lowpower/pigo/internal/sandbox"
 	"github.com/Lowpower/pigo/internal/session"
 	"github.com/Lowpower/pigo/internal/shell"
-	"github.com/Lowpower/pigo/internal/trust"
 	"github.com/Lowpower/pigo/internal/tui"
 	"github.com/Lowpower/pigo/internal/version"
 )
@@ -333,37 +332,6 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 	}
 	sess := pick.sess
 	effective := pick.cwd
-
-	trusted := trust.Decide(trust.Open(agentDir), effective, trust.Options{Override: override, Default: fileCfg.ProjectTrustDefault()})
-	cfg, err = config.ApplyProject(fileCfg, effective, trusted)
-	if err != nil {
-		return fmt.Errorf("load config: %w", err)
-	}
-	if f.provider != "" {
-		cfg.Provider, cfg.DefaultProvider = f.provider, f.provider
-	}
-	if f.model != "" {
-		applyModelSpec(&cfg.DefaultProvider, &cfg.DefaultModel, &cfg.Thinking, f.model)
-		cfg.Provider, cfg.Model = cfg.DefaultProvider, cfg.DefaultModel
-	}
-	if f.thinking != "" {
-		cfg.Thinking = f.thinking
-	}
-	if f.theme != "" {
-		cfg.Theme = f.theme
-	}
-	if f.tuiMode != "" {
-		switch strings.ToLower(strings.TrimSpace(f.tuiMode)) {
-		case "regular", "fullscreen":
-			cfg.TUIMode = strings.ToLower(strings.TrimSpace(f.tuiMode))
-		}
-	}
-	if f.verbose {
-		cfg.QuietStartupFlag = false
-	}
-	applyHTTPProxy(cfg.HTTPProxy)
-	shell.SetPath(cfg.ShellPath)
-	sandbox.SetProjectTrusted(trusted)
 	userCfg := fileCfg
 
 	stdinContent := ""
@@ -406,6 +374,10 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 
 	exts := f.extension
 
+	var trustPrompt runtime.TrustPromptFunc
+	if mode == "interactive" {
+		trustPrompt = tui.PromptProjectTrust
+	}
 	eng, err := runtime.New(cmd.Context(), runtime.Options{
 		Config:         cfg,
 		UserConfig:     &userCfg,
@@ -424,7 +396,8 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 		ToolDeny:       splitCSV(f.excludeTools),
 		CLIExtensions:  exts,
 		NoExtensions:   f.noExtensions,
-		ProjectTrusted: trusted,
+		ResolveTrust:   true,
+		TrustPrompt:    trustPrompt,
 		TrustOverride:  override,
 		TrustDefault:   fileCfg.ProjectTrustDefault(),
 		NoPromptTpls:   f.noPromptTpls,
@@ -446,6 +419,17 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 	if err != nil {
 		return err
 	}
+	cfg = eng.Opts.Config
+	if f.theme != "" {
+		cfg.Theme = f.theme
+	}
+	if f.tuiMode != "" {
+		cfg.TUIMode = strings.ToLower(strings.TrimSpace(f.tuiMode))
+	}
+	if f.verbose {
+		cfg.QuietStartupFlag = false
+	}
+	eng.Opts.Config = cfg
 	for _, w := range eng.PromptTemplateWarnings() {
 		fmt.Fprintln(cmd.ErrOrStderr(), w)
 	}

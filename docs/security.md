@@ -27,17 +27,25 @@ Local `.pigo/` files, ancestor `.agents/skills`, and project `sandbox.json`
 do **not** load until the project is trusted. User `~/.agents/skills` always
 loads.
 
-Resolution order:
+Resolution order at startup:
 
 1. `--approve` / `--no-approve` (this process only)
 2. No project-local resources → treated as trusted
-3. Saved decision in `~/.pigo/agent/trust.json` (cwd or a parent)
-4. `settings.defaultProjectTrust`: `ask` (default), `always`, or `never`
+3. Extension `project_trust` event (`trusted` `yes` or `no`; `remember` writes cwd)
+4. Saved decision in `~/.pigo/agent/trust.json` (cwd or a parent)
+5. `settings.defaultProjectTrust`: `ask` (default), `always`, or `never`
 
-`ask` without a saved decision is untrusted. In the TUI use `/trust`, then
-restart the session so project resources actually load. Print / JSON / RPC
-modes never prompt; they stay untrusted until `--approve` or a stored
-`always`.
+`ask` with no saved decision opens a selector in the interactive TUI before
+project resources load. The choice applies to this process. Trusting the
+parent folder writes the parent and clears the cwd row. Session-only choices
+are not written. Print / JSON / RPC modes do not prompt; `ask` stays
+untrusted until `--approve` or a stored decision.
+
+`/trust` shows the current decision and where it came from, then offers the
+same persistent choices (not the session-only ones). A change is stored in
+`trust.json` and takes effect on the next start. Writes to `trust.json` take
+an exclusive lock. Switching to another session directory uses the saved
+decision and the default, without the startup selector.
 
 Untrusted projects skip `cwd/.pigo/settings.json`, `SYSTEM.md`,
 `APPEND_SYSTEM.md`, prompts, themes, skills, extensions, package trees under

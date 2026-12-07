@@ -3,6 +3,7 @@ package trust
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -95,6 +96,96 @@ func TestDecideAskWithoutStoreIsUntrusted(t *testing.T) {
 	}
 	if !Decide(nil, cwd, Options{Default: "always"}) {
 		t.Fatal("always")
+	}
+}
+
+func TestLookupReportsMatchedPath(t *testing.T) {
+	agent := t.TempDir()
+	parent := t.TempDir()
+	cwd := filepath.Join(parent, "child")
+	if err := os.MkdirAll(cwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := Open(agent)
+	if _, path, ok := s.Lookup(cwd); ok || path != "" {
+		t.Fatalf("missing decision path=%q ok=%v", path, ok)
+	}
+	if err := s.Set(parent, true); err != nil {
+		t.Fatal(err)
+	}
+	trusted, path, ok := s.Lookup(cwd)
+	if !ok || !trusted || path != parent {
+		t.Fatalf("inherited trusted=%v path=%q ok=%v", trusted, path, ok)
+	}
+}
+
+func TestTrustParentClearsOnlyCwd(t *testing.T) {
+	agent := t.TempDir()
+	cwd := t.TempDir()
+	nested := filepath.Join(cwd, "nested")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := Open(agent)
+	if err := s.Set(cwd, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set(nested, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TrustParent(cwd); err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Dir(cwd)
+	trusted, path, ok := s.Lookup(cwd)
+	if !ok || !trusted || path != parent {
+		t.Fatalf("cwd inherited trusted=%v path=%q ok=%v", trusted, path, ok)
+	}
+	trusted, path, ok = s.Lookup(nested)
+	if !ok || trusted || path != nested {
+		t.Fatalf("nested decision trusted=%v path=%q ok=%v", trusted, path, ok)
+	}
+}
+
+func TestDeleteRemovesDecision(t *testing.T) {
+	agent := t.TempDir()
+	cwd := t.TempDir()
+	s := Open(agent)
+	if err := s.Set(cwd, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(cwd); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.Get(cwd); ok {
+		t.Fatal("deleted decision still present")
+	}
+}
+
+func TestStoreSetKeepsConcurrentKeys(t *testing.T) {
+	s := Open(t.TempDir())
+	a := t.TempDir()
+	b := t.TempDir()
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		if err := s.Set(a, true); err != nil {
+			t.Error(err)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		if err := s.Set(b, false); err != nil {
+			t.Error(err)
+		}
+	}()
+	wg.Wait()
+	if v, ok := s.Get(a); !ok || !v {
+		t.Fatalf("a = %v %v", v, ok)
+	}
+	if v, ok := s.Get(b); !ok || v {
+		t.Fatalf("b = %v %v", v, ok)
 	}
 }
 

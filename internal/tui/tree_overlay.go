@@ -22,6 +22,7 @@ const (
 	overlayTreeCustom
 	overlayFork
 	overlayMissingCwd
+	overlayTrust
 )
 
 type treeOverlay struct {

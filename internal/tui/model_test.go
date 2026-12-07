@@ -707,7 +707,18 @@ func TestSlashTrustWritesStore(t *testing.T) {
 	cwd := t.TempDir()
 	m := New(testCfg())
 	m.engine = &runtime.Engine{Opts: runtime.Options{AgentDir: agent, Cwd: cwd}}
+	m.engine.NoteSavedTrust(runtime.ProjectTrustInfo{Trusted: true, Source: "session"})
 	m = submit(m, "/trust")
+	if m.overlay != overlayTrust {
+		t.Fatalf("overlay = %d", m.overlay)
+	}
+	if !strings.Contains(m.View(), "this session only") {
+		t.Fatalf("status missing session source:\n%s", m.View())
+	}
+	if !strings.Contains(m.View(), "Trust parent folder") {
+		t.Fatalf("parent choice missing:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
 	st := trust.Open(agent)
 	v, ok := st.Get(cwd)
 	if !ok || !v {
@@ -715,6 +726,10 @@ func TestSlashTrustWritesStore(t *testing.T) {
 	}
 	if len(m.transcript) == 0 || !strings.Contains(m.transcript[len(m.transcript)-1].rendered, "restart") {
 		t.Fatalf("hint = %+v", m.transcript)
+	}
+	m = submit(m, "/trust never")
+	if m.overlay == overlayTrust {
+		t.Fatal("extra arguments should not open the selector")
 	}
 }
 
