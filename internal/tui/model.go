@@ -173,6 +173,7 @@ type Model struct {
 	overlay       overlayKind
 	tree          treeOverlay
 	fork          forkOverlay
+	trustPick     listPicker
 	missingCwd    missingCwdPrompt
 	settings      settingsPicker
 	llama         llamaOverlay
@@ -575,6 +576,8 @@ func (m Model) Update(msg tea.Msg) (out tea.Model, nextCmd tea.Cmd) {
 			switch m.overlay {
 			case overlayFork:
 				return m.handleForkKey(msg)
+			case overlayTrust:
+				return m.handleTrustKey(msg)
 			case overlayMissingCwd:
 				return m.handleMissingCwdKey(msg)
 			default:
@@ -1252,26 +1255,10 @@ func (m Model) handleSlash(cmd slash.Command) (tea.Model, tea.Cmd) {
 	case "logout":
 		return m.startLogout(cmd.Rest)
 	case "trust":
-		dir := config.DefaultConfigDir()
-		cwd := ""
-		if m.engine != nil {
-			dir = m.engine.Opts.AgentDir
-			cwd = m.engine.Opts.Cwd
+		if cmd.Rest != "" {
+			return note("usage: /trust")
 		}
-		if cwd == "" {
-			cwd, _ = os.Getwd()
-		}
-		want := true
-		if cmd.Rest == "never" || cmd.Rest == "no" || cmd.Rest == "off" {
-			want = false
-		}
-		if err := trust.Open(dir).Set(cwd, want); err != nil {
-			return note("trust error: " + err.Error())
-		}
-		if want {
-			return note("project trusted. restart pigo to load project resources")
-		}
-		return note("project marked untrusted. restart pigo to unload project resources")
+		return m.openTrust()
 	case "reload":
 		if m.engine == nil {
 			return note("reload requires a runtime engine")
@@ -1845,6 +1832,9 @@ func (m Model) screenView() string {
 	}
 	if m.overlay == overlayFork {
 		return m.present(m.forkView())
+	}
+	if m.overlay == overlayTrust {
+		return m.present(m.trustPick.view())
 	}
 	if m.overlay == overlayMissingCwd {
 		return m.present(m.missingCwdView())

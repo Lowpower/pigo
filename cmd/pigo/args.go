@@ -165,19 +165,6 @@ func resolveSessionDir(flag, settings, envFallback string) string {
 	return strings.TrimSpace(os.Getenv("PIGO_CODING_AGENT_SESSION_DIR"))
 }
 
-func applyHTTPProxy(proxy string) {
-	proxy = strings.TrimSpace(proxy)
-	if proxy == "" {
-		return
-	}
-	if os.Getenv("HTTP_PROXY") == "" && os.Getenv("http_proxy") == "" {
-		_ = os.Setenv("HTTP_PROXY", proxy)
-	}
-	if os.Getenv("HTTPS_PROXY") == "" && os.Getenv("https_proxy") == "" {
-		_ = os.Setenv("HTTPS_PROXY", proxy)
-	}
-}
-
 func readPipedStdin() string {
 	if isTTY() {
 		return ""

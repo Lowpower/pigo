@@ -2,7 +2,10 @@
 package trust
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -20,18 +23,21 @@ func Open(agentDir string) *Store {
 // Get walks cwd and its parents for a saved true/false decision.
 // ok is false when nothing is stored.
 func (s *Store) Get(cwd string) (trusted bool, ok bool) {
+	trusted, _, ok = s.Lookup(cwd)
+	return trusted, ok
+}
+
+// Lookup walks cwd and its parents. path is the directory that stored the decision.
+func (s *Store) Lookup(cwd string) (trusted bool, path string, ok bool) {
 	data := s.read()
-	cur, err := filepath.Abs(cwd)
-	if err != nil {
-		cur = cwd
-	}
+	cur := absPath(cwd)
 	for {
 		if v, exists := data[cur]; exists {
-			return v, true
+			return v, cur, true
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			return false, false
+			return false, "", false
 		}
 		cur = parent
 	}
@@ -39,30 +45,105 @@ func (s *Store) Get(cwd string) (trusted bool, ok bool) {
 
 // Set records a decision for cwd.
 func (s *Store) Set(cwd string, trusted bool) error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
-		return err
+	cur := absPath(cwd)
+	return s.mutate(func(data map[string]bool) {
+		data[cur] = trusted
+	})
+}
+
+// Delete removes the decision stored for cwd itself. Parent decisions stay.
+func (s *Store) Delete(cwd string) error {
+	cur := absPath(cwd)
+	return s.mutate(func(data map[string]bool) {
+		delete(data, cur)
+	})
+}
+
+// TrustParent writes true for cwd's parent and removes the decision stored for cwd.
+// Other descendant decisions stay. A filesystem root has no parent.
+func (s *Store) TrustParent(cwd string) error {
+	cur := absPath(cwd)
+	parent := filepath.Dir(cur)
+	if parent == cur {
+		return fmt.Errorf("trust: %s has no parent", cur)
 	}
-	data := s.read()
+	return s.mutate(func(data map[string]bool) {
+		delete(data, cur)
+		data[parent] = true
+	})
+}
+
+func absPath(cwd string) string {
 	cur, err := filepath.Abs(cwd)
 	if err != nil {
-		cur = cwd
+		return cwd
 	}
-	data[cur] = trusted
-	b, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(s.path, append(b, '\n'), 0o644)
+	return cur
 }
 
 func (s *Store) read() map[string]bool {
 	out := map[string]bool{}
-	b, err := os.ReadFile(s.path)
+	f, err := os.Open(s.path)
 	if err != nil {
 		return out
 	}
+	defer func() { _ = f.Close() }()
+	if err := lockExclusive(f); err != nil {
+		return out
+	}
+	defer func() { _ = unlockFile(f) }()
+	b, err := io.ReadAll(f)
+	if err != nil || len(bytes.TrimSpace(b)) == 0 {
+		return out
+	}
 	_ = json.Unmarshal(b, &out)
+	if out == nil {
+		out = map[string]bool{}
+	}
 	return out
+}
+
+// mutate reads trust.json, applies fn, and writes it back under an exclusive lock.
+func (s *Store) mutate(fn func(map[string]bool)) error {
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(s.path, os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	if err := lockExclusive(f); err != nil {
+		return err
+	}
+	defer func() { _ = unlockFile(f) }()
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return err
+	}
+	data := map[string]bool{}
+	if len(bytes.TrimSpace(b)) > 0 {
+		if err := json.Unmarshal(b, &data); err != nil {
+			return err
+		}
+	}
+	if data == nil {
+		data = map[string]bool{}
+	}
+	fn(data)
+	out, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return err
+	}
+	out = append(out, '\n')
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	_, err = f.Write(out)
+	return err
 }
 
 var trustRequiring = []string{
@@ -138,4 +219,4 @@ func Decide(store *Store, cwd string, opts Options) bool {
 }
 
 // UntrustedHint is shown in the TUI when project resources exist but are gated.
-const UntrustedHint = "project is not trusted; use /trust then restart to load project resources"
+const UntrustedHint = "project is not trusted"

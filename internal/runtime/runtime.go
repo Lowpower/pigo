@@ -27,6 +27,7 @@ import (
 	"github.com/Lowpower/pigo/internal/prompt"
 	"github.com/Lowpower/pigo/internal/sandbox"
 	"github.com/Lowpower/pigo/internal/session"
+	"github.com/Lowpower/pigo/internal/shell"
 	"github.com/Lowpower/pigo/internal/skills"
 	"github.com/Lowpower/pigo/internal/slash"
 	"github.com/Lowpower/pigo/internal/telemetry"
@@ -55,6 +56,11 @@ type Options struct {
 	CLIExtensions  []string // explicit -e; kept across --no-extensions and /reload
 	NoExtensions   bool     // skip auto-discovery and built-in extensions; CLI -e still loads
 	ProjectTrusted bool
+	// ResolveTrust decides project trust inside New, before project resources load.
+	// Callers that already set ProjectTrusted leave this false.
+	ResolveTrust bool
+	// TrustPrompt asks when startup still has no decision. Nil stays untrusted on ask.
+	TrustPrompt TrustPromptFunc
 	// TrustOverride is the CLI --approve / --no-approve choice, when set.
 	TrustOverride *bool
 	// TrustDefault is defaultProjectTrust (ask, always, never) for later cwd changes.
@@ -176,8 +182,10 @@ type Engine struct {
 	preambleAnchor string
 	sawPreamble    bool
 
-	mcp            *mcp.Manager
-	mcpMu          sync.RWMutex
+	mcp   *mcp.Manager
+	mcpMu sync.RWMutex
+	// projectTrust is the startup decision. /trust reads it for session-only status.
+	projectTrust   ProjectTrustInfo
 	mcpNames       map[string]bool
 	mcpInfos       map[string]ext.ToolInfo
 	mcpSectionText string
@@ -231,6 +239,12 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	offline := opts.Offline || os.Getenv("PIGO_OFFLINE") != ""
 	if len(opts.CLIExtensions) == 0 && len(opts.Extensions) > 0 {
 		opts.CLIExtensions = opts.Extensions
+	}
+	if opts.ResolveTrust {
+		opts.ProjectTrusted = false
+		sandbox.SetProjectTrusted(false)
+		applyConfiguredProxy(opts.Config.HTTPProxy)
+		shell.SetPath(opts.Config.ShellPath)
 	}
 	rs := resolvePackageResources(ctx, opts)
 	builtins, err := pkgmgr.ApplyBuiltinFlags(rs, opts.NoExtensions, opts.NoTools, opts.CLIExtensions)
@@ -288,6 +302,20 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	if !opts.NoTools {
 		hosts, reg, extWarn = spawnExtensions(ctx, extSpecs, reg, opts.UnknownFlags, opts.BuiltinFlags)
 	}
+	if opts.ResolveTrust {
+		var trustErr error
+		rs, hosts, reg, extWarn, trustErr = e.finishStartupTrust(ctx, rs, extSpecs, hosts, reg, extWarn)
+		if trustErr != nil {
+			for _, h := range hosts {
+				if h != nil {
+					_ = h.Close()
+				}
+			}
+			return nil, trustErr
+		}
+		extSpecs = e.Opts.Extensions
+		opts = e.Opts
+	}
 
 	sk, skillDiags := loadSkills(opts, rs)
 	tpls, promptDiags := loadTemplates(opts, rs)
@@ -314,7 +342,9 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	e.applyProviders()
 	e.resolveInitialModel()
 	e.rebuildCommands()
-	e.applyProjectTrust(ctx)
+	if !e.Opts.ResolveTrust {
+		e.applyProjectTrust(ctx)
+	}
 	e.bindExtensionHooks()
 	e.startMCP(ctx)
 	e.wireTelemetry()

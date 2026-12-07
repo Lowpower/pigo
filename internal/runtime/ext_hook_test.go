@@ -397,6 +397,20 @@ func TestRuntimeHelperProcess(_ *testing.T) {
 				return nil
 			},
 		})
+	case "trust-yes":
+		_ = ext.Serve(ext.Handler{
+			Name:   "trust-yes-ext",
+			Events: []string{"project_trust"},
+			OnEvent: func(string, map[string]any) map[string]any {
+				return map[string]any{"trusted": "yes", "remember": true}
+			},
+		})
+	case "trust-silent":
+		_ = ext.Serve(ext.Handler{
+			Name:    "trust-silent-ext",
+			Events:  []string{"project_trust"},
+			OnEvent: func(string, map[string]any) map[string]any { return map[string]any{} },
+		})
 	}
 	os.Exit(0)
 }
