@@ -435,6 +435,7 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 		CLIProvider:    cliProvider,
 		CLIModel:       cliModel,
 		CLIThinking:    f.thinking,
+		Continuing:     f.continueSession || f.resume,
 		CatalogBaseURL: catalogURL,
 		Offline:        f.offline,
 		SessionDir:     sessionDir,

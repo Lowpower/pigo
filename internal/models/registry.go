@@ -1,7 +1,6 @@
 package models
 
 import (
-	"sort"
 	"strings"
 	"sync"
 )
@@ -274,10 +273,55 @@ type PickOpts struct {
 	Authenticated []string
 }
 
-var pickOrder = []string{"opencode", "anthropic", "openai", "google", "amazon-bedrock"}
+// defaultModelOrder is the pi v1.3.0 defaultModelPerProvider key order.
+// A provider is used only when that default id is actually in the catalog.
+var defaultModelOrder = []string{
+	"amazon-bedrock",
+	"ant-ling",
+	"anthropic",
+	"openai",
+	"azure",
+	"openai-codex",
+	"radius",
+	"nvidia",
+	"deepseek",
+	"google",
+	"google-vertex",
+	"github-copilot",
+	"openrouter",
+	"vercel-ai-gateway",
+	"xai",
+	"groq",
+	"cerebras",
+	"zai",
+	"zai-coding-cn",
+	"mistral",
+	"minimax",
+	"minimax-cn",
+	"moonshotai",
+	"moonshotai-cn",
+	"huggingface",
+	"fireworks",
+	"together",
+	"baseten",
+	"opencode",
+	"opencode-go",
+	"kimi-coding",
+	"meta",
+	"cloudflare-workers-ai",
+	"cloudflare-ai-gateway",
+	"qwen-token-plan",
+	"qwen-token-plan-cn",
+	"qwen-token-plan-individual",
+	"xiaomi",
+	"xiaomi-token-plan-cn",
+	"xiaomi-token-plan-ams",
+	"xiaomi-token-plan-sgp",
+}
 
-// PickInitial chooses a model: CLI, then authenticated saved default, then
-// the first authenticated provider in pickOrder.
+// PickInitial chooses a model: CLI, then an authenticated saved model that
+// exists in the catalog, then the first authenticated default in
+// defaultModelOrder, then the first available model.
 func PickInitial(o PickOpts) Model {
 	auth := map[string]bool{}
 	for _, id := range o.Authenticated {
@@ -287,17 +331,27 @@ func PickInitial(o PickOpts) Model {
 		return resolveOrSynthetic(o.CLIProvider, o.CLIModel)
 	}
 	if o.SavedProvider != "" && auth[o.SavedProvider] {
-		return resolveOrSynthetic(o.SavedProvider, o.SavedModel)
-	}
-	for _, id := range pickOrder {
-		if auth[id] {
-			return resolveOrSynthetic(id, DefaultID(id))
+		if m, ok := Lookup(o.SavedProvider, o.SavedModel); ok {
+			return m
 		}
 	}
-	ids := append([]string(nil), o.Authenticated...)
-	sort.Strings(ids)
-	if len(ids) > 0 {
-		return resolveOrSynthetic(ids[0], DefaultID(ids[0]))
+	avail := Available(o.Authenticated)
+	for _, id := range defaultModelOrder {
+		if !auth[id] {
+			continue
+		}
+		def := DefaultID(id)
+		if def == "" {
+			continue
+		}
+		for _, m := range avail {
+			if m.Provider == id && m.ID == def {
+				return m
+			}
+		}
+	}
+	if len(avail) > 0 {
+		return avail[0]
 	}
 	return Model{}
 }

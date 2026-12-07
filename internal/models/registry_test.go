@@ -6,6 +6,7 @@ import (
 
 func TestLookupUsesRegisteredAPI(t *testing.T) {
 	t.Setenv("PIGO_TEST_ISOLATION", "1")
+	t.Cleanup(func() { UnregisterProvider("test-reg") })
 	RegisterProvider(ProviderSpec{
 		ID:         "test-reg",
 		DefaultAPI: "test-api",
@@ -57,6 +58,64 @@ func TestPickInitialHonorsCLI(t *testing.T) {
 	})
 	if got.Provider != "anthropic" || got.ID != "claude-haiku-4" {
 		t.Fatalf("cli pick = %+v", got)
+	}
+}
+
+func TestPickInitialUsesDefaultModelOrder(t *testing.T) {
+	got := PickInitial(PickOpts{Authenticated: []string{"anthropic", "amazon-bedrock"}})
+	if got.Provider != "amazon-bedrock" || got.ID != DefaultID("amazon-bedrock") || got.ID == "" {
+		t.Fatalf("pick = %+v, want amazon-bedrock default", got)
+	}
+}
+
+func TestPickInitialSkipsSavedModelMissingFromCatalog(t *testing.T) {
+	got := PickInitial(PickOpts{
+		SavedProvider: "anthropic",
+		SavedModel:    "not-a-real-model",
+		Authenticated: []string{"anthropic"},
+	})
+	if got.Provider != "anthropic" || got.ID != DefaultID("anthropic") || got.ID == "not-a-real-model" {
+		t.Fatalf("pick = %+v, want anthropic default", got)
+	}
+}
+
+func TestPickInitialUsesFirstAvailableWhenDefaultIsAbsent(t *testing.T) {
+	t.Setenv("PIGO_TEST_ISOLATION", "1")
+	const id = "zz-pick-avail"
+	RegisterProvider(ProviderSpec{
+		ID:         id,
+		DefaultAPI: "openai-completions",
+		DefaultID:  "missing-default",
+		Models:     []Model{{Provider: id, ID: "custom-a", API: "openai-completions"}},
+	})
+	t.Cleanup(func() { UnregisterProvider(id) })
+	got := PickInitial(PickOpts{Authenticated: []string{id}})
+	if got.Provider != id || got.ID != "custom-a" {
+		t.Fatalf("pick = %+v, want custom-a", got)
+	}
+}
+
+func TestDefaultModelOrderCoversCatalogDefaults(t *testing.T) {
+	seen := map[string]int{}
+	for i, id := range defaultModelOrder {
+		if seen[id] > 0 {
+			t.Fatalf("duplicate provider %s", id)
+		}
+		seen[id] = i + 1
+		if DefaultID(id) == "" {
+			t.Fatalf("%s is in the default order with an empty default id", id)
+		}
+	}
+	for _, id := range ProviderIDs() {
+		if DefaultID(id) == "" {
+			if seen[id] > 0 {
+				t.Fatalf("empty default %s is in the startup order", id)
+			}
+			continue
+		}
+		if seen[id] == 0 {
+			t.Errorf("provider %s is missing from defaultModelOrder", id)
+		}
 	}
 }
 
