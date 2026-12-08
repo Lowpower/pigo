@@ -89,8 +89,9 @@ const NoContentSummary = "No content to summarize"
 
 // GenerateBranchSummary asks the model to summarize abandoned-branch entries.
 // The returned lists include prior branch-summary files plus tool calls from
-// the messages that fit in the token budget. The usage is the summary
-// request's usage; it is zero when no request was made.
+// the summary window, including nested calls on tool results skipped while
+// fitting that window. The usage is the summary request's usage; it is zero
+// when no request was made.
 func GenerateBranchSummary(ctx context.Context, sf ai.StreamFn, model string, msgs []ai.Message, opts BranchSummaryOpts) (string, FileLists, ai.Usage, error) {
 	reserve := opts.ReserveTokens
 	if reserve <= 0 {
@@ -159,7 +160,7 @@ func GenerateBranchSummary(ctx context.Context, sf ai.StreamFn, model string, ms
 	if text == "" {
 		text = "No summary generated"
 	}
-	files := CollectFileLists(kept, opts.PriorRead, opts.PriorModified, true)
+	files := CollectFileLists(msgs[oldest:], opts.PriorRead, opts.PriorModified, true)
 	text = AppendFileSections(BranchSummaryPreamble+text, files)
 	return text, files, final.Usage, nil
 }

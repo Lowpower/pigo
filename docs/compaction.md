@@ -90,7 +90,10 @@ Generated compaction and branch summaries record
 { "readFiles": ["a.go"], "modifiedFiles": ["b.go"] }
 ```
 
-Paths come from assistant tool calls whose `arguments.path` is a string:
+Paths come from assistant tool calls and from `nestedCalls` on tool results.
+Each call counts when `arguments.path` is a non-empty string. A nested call
+whose arguments were dropped still has no path to record. `error` and
+`unfinished` calls count when the path is present.
 
 | Tool | List |
 | --- | --- |
@@ -112,8 +115,12 @@ have `details`. A `session_before_compact` replacement is stored with
 
 Branch summaries carry lists forward from earlier non-hook branch summaries
 on the abandoned branch, including ones that did not fit in the summary
-token budget. Tool calls are taken only from messages that were actually
-summarized. An extension-supplied branch summary does not get file `details`.
+token budget. File paths are taken from the summary window: the oldest
+message that fit, through the end. That includes nested calls on tool
+results in the window. Those tool results are skipped when measuring the
+budget, and their text is still serialized into the summary prompt with the
+rest of the window. Messages before the window are omitted. An
+extension-supplied branch summary does not get file `details`.
 
 ## Manual
 

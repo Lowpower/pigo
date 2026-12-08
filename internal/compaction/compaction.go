@@ -571,15 +571,27 @@ func summaryUserContent(msgs []ai.Message, previous, extra string) string {
 }
 
 // CollectFileLists extracts read, write, and edit paths from assistant tool
-// calls. usePrior merges an earlier compaction's lists. A file that was both
-// read and modified is only listed as modified. Both slices are sorted and
-// non-nil.
+// calls and from toolResult nestedCalls. usePrior merges an earlier
+// compaction's lists. A file that was both read and modified is only listed
+// as modified. Both slices are sorted and non-nil.
 func CollectFileLists(msgs []ai.Message, priorRead, priorModified []string, usePrior bool) FileLists {
 	read := map[string]struct{}{}
 	modified := map[string]struct{}{}
 	add := func(set map[string]struct{}, path string) {
 		if path != "" {
 			set[path] = struct{}{}
+		}
+	}
+	addOp := func(name string, args map[string]any) {
+		var path string
+		if args != nil {
+			path, _ = args["path"].(string)
+		}
+		switch name {
+		case "read":
+			add(read, path)
+		case "write", "edit":
+			add(modified, path)
 		}
 	}
 	if usePrior {
@@ -591,17 +603,16 @@ func CollectFileLists(msgs []ai.Message, priorRead, priorModified []string, useP
 		}
 	}
 	for _, msg := range msgs {
-		if msg.Assistant == nil {
+		if msg.Assistant != nil {
+			for _, call := range msg.Assistant.ToolCalls() {
+				addOp(call.ToolName, call.Arguments)
+			}
+		}
+		if msg.NestedCalls == nil {
 			continue
 		}
-		for _, call := range msg.Assistant.ToolCalls() {
-			path, _ := call.Arguments["path"].(string)
-			switch call.ToolName {
-			case "read":
-				add(read, path)
-			case "write", "edit":
-				add(modified, path)
-			}
+		for _, call := range msg.NestedCalls.Calls {
+			addOp(call.Name, call.Arguments)
 		}
 	}
 	readFiles := make([]string, 0)
