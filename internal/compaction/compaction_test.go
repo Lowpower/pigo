@@ -421,6 +421,33 @@ func TestCollectFileLists(t *testing.T) {
 	}
 }
 
+func TestCollectFileListsNestedCalls(t *testing.T) {
+	msgs := []ai.Message{
+		assistantTools(toolCall("read", "direct.go")),
+		{
+			Role:     ai.RoleToolResult,
+			ToolName: "codemode",
+			NestedCalls: &ai.NestedToolCalls{Calls: []ai.NestedToolCall{
+				{Name: "read", Status: "ok", Arguments: map[string]any{"path": "nested-read.go"}},
+				{Name: "edit", Status: "error", Arguments: map[string]any{"path": "nested-edit.go"}},
+				{Name: "write", Status: "unfinished", Arguments: map[string]any{"path": "direct.go"}},
+				{Name: "read", Arguments: map[string]any{"path": ""}},
+				{Name: "read", Arguments: map[string]any{"path": 12}},
+				{Name: "read"},
+				{Name: "grep", Arguments: map[string]any{"path": "skip.go"}},
+				{Name: "read", Status: "ok", Arguments: map[string]any{"path": "nested-edit.go"}},
+			}, Complete: true},
+		},
+	}
+	got := CollectFileLists(msgs, []string{"prior.go"}, []string{"nested-read.go"}, true)
+	if strings.Join(got.ReadFiles, ",") != "prior.go" {
+		t.Fatalf("readFiles = %v", got.ReadFiles)
+	}
+	if strings.Join(got.ModifiedFiles, ",") != "direct.go,nested-edit.go,nested-read.go" {
+		t.Fatalf("modifiedFiles = %v", got.ModifiedFiles)
+	}
+}
+
 func TestAppendFileSectionsOmitsEmpty(t *testing.T) {
 	if got := AppendFileSections("summary", FileLists{}); got != "summary" {
 		t.Fatalf("empty lists = %q", got)
@@ -731,6 +758,33 @@ func TestGenerateBranchSummaryFiles(t *testing.T) {
 	}
 	if strings.Contains(got, "too-big.go") {
 		t.Fatalf("summary included a file from a message outside the budget: %q", got)
+	}
+}
+
+func TestGenerateBranchSummaryNestedFiles(t *testing.T) {
+	msgs := []ai.Message{
+		{Role: ai.RoleUser, Content: strings.Repeat("q", 400)},
+		{Role: ai.RoleToolResult, ToolName: "codemode", NestedCalls: &ai.NestedToolCalls{
+			Calls: []ai.NestedToolCall{{Name: "read", Status: "ok", Arguments: map[string]any{"path": "outside.go"}}},
+		}},
+		{Role: ai.RoleUser, Content: "new"},
+		{Role: ai.RoleToolResult, ToolName: "codemode", NestedCalls: &ai.NestedToolCalls{
+			Calls: []ai.NestedToolCall{{Name: "read", Status: "ok", Arguments: map[string]any{"path": "inside.go"}}},
+		}},
+	}
+	opts := BranchSummaryOpts{ContextWindow: 20, ReserveTokens: 10}
+	got, files, _, err := GenerateBranchSummary(context.Background(), ai.ScriptedStreamFn("## Goal\nExplore.", 0), "test", msgs, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(files.ReadFiles, ",") != "inside.go" {
+		t.Fatalf("readFiles = %v", files.ReadFiles)
+	}
+	if len(files.ModifiedFiles) != 0 {
+		t.Fatalf("modifiedFiles = %v", files.ModifiedFiles)
+	}
+	if !strings.Contains(got, "<read-files>\ninside.go\n</read-files>") || strings.Contains(got, "outside.go") {
+		t.Fatalf("summary = %q", got)
 	}
 }
 
