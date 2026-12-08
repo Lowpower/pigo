@@ -9,6 +9,7 @@ import (
 	"github.com/Lowpower/pigo/internal/ai"
 	"github.com/Lowpower/pigo/internal/auth"
 	"github.com/Lowpower/pigo/internal/codescript"
+	"github.com/Lowpower/pigo/internal/ext"
 	"github.com/Lowpower/pigo/internal/models"
 	"github.com/Lowpower/pigo/internal/tools"
 )
@@ -123,16 +124,11 @@ func (e *Engine) scriptEnv() codescript.Env {
 			if name == "codemode" || e.Tools == nil {
 				return "unknown tool: " + name, true
 			}
-			if name == "bash" || name == "powershell" {
-				sink := &tools.StructuredSink{}
-				ctx = tools.WithStructuredSink(ctx, sink)
-				text, isErr := e.Tools.Execute(ctx, name, args)
-				if len(sink.Raw) > 0 {
-					return string(sink.Raw), isErr
-				}
-				return text, isErr
+			parent := ext.ToolCallID(ctx)
+			if parent != "" && e.hasNested(parent) {
+				return scriptToolText(name, e.runNested(ctx, parent, name, args))
 			}
-			return e.Tools.Execute(ctx, name, args)
+			return scriptToolText(name, e.runLoose(ctx, name, args))
 		},
 		Models: e.scriptModels,
 		GenerateImages: func(ctx context.Context, args map[string]any) map[string]any {

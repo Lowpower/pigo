@@ -187,7 +187,49 @@ func (e *Engine) emitToolEvent(ev agent.Event) {
 	}
 }
 
+// nestedOutcome is one nested call after tool_call and tool_result hooks.
+type nestedOutcome struct {
+	content    string
+	isError    bool
+	toolCallID string
+	structured json.RawMessage
+	usage      *ai.Usage
+	// rewritten is true when tool_result replaced the tool's text.
+	rewritten bool
+}
+
+func (o nestedOutcome) asMap() map[string]any {
+	res := map[string]any{"content": o.content, "isError": o.isError}
+	if o.toolCallID != "" {
+		res["toolCallId"] = o.toolCallID
+	}
+	if len(o.structured) > 0 {
+		var v any
+		if json.Unmarshal(o.structured, &v) == nil {
+			res["structuredContent"] = v
+		}
+	}
+	if o.usage != nil {
+		res["usage"] = o.usage
+	}
+	return res
+}
+
+func (e *Engine) hasNested(id string) bool {
+	if e == nil || id == "" {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	scope := e.nested[id]
+	return scope != nil && scope.rec != nil
+}
+
 func (e *Engine) executeNested(ctx context.Context, parent, name string, args map[string]any) map[string]any {
+	return e.runNested(ctx, parent, name, args).asMap()
+}
+
+func (e *Engine) runNested(ctx context.Context, parent, name string, args map[string]any) nestedOutcome {
 	if args == nil {
 		args = map[string]any{}
 	}
@@ -195,7 +237,17 @@ func (e *Engine) executeNested(ctx context.Context, parent, name string, args ma
 	scope := e.nested[parent]
 	if scope == nil || scope.rec == nil {
 		e.mu.Unlock()
-		return map[string]any{"content": "executeTool requires an active parent tool call", "isError": true}
+		return nestedOutcome{content: "executeTool requires an active parent tool call", isError: true}
+	}
+	e.mu.Unlock()
+	if reason, skip := uncallableTool(e, name); skip {
+		return nestedOutcome{content: reason, isError: true}
+	}
+	e.mu.Lock()
+	scope = e.nested[parent]
+	if scope == nil || scope.rec == nil {
+		e.mu.Unlock()
+		return nestedOutcome{content: "executeTool requires an active parent tool call", isError: true}
 	}
 	scope.next++
 	id := parent + "/" + strconv.Itoa(scope.next)
@@ -217,8 +269,16 @@ func (e *Engine) executeNested(ctx context.Context, parent, name string, args ma
 	if runCtx == nil {
 		runCtx = context.Background()
 	}
+	args, reason, blocked := e.applyToolCallHook(runCtx, id, name, parent, args)
+	if blocked {
+		if !rec.tryStart(id, name, args) {
+			return nestedOutcome{content: "nested tool call limit exceeded", isError: true, toolCallID: id}
+		}
+		rec.finish(id, true, reason)
+		return nestedOutcome{content: reason, isError: true, toolCallID: id}
+	}
 	if !rec.tryStart(id, name, args) {
-		return map[string]any{"content": "nested tool call limit exceeded", "isError": true, "toolCallId": id}
+		return nestedOutcome{content: "nested tool call limit exceeded", isError: true, toolCallID: id}
 	}
 	e.emitToolEvent(agent.Event{
 		Type: agent.EventToolStart, ToolCallID: id, ToolName: name, Args: args, ParentToolCallID: parent,
@@ -251,23 +311,53 @@ func (e *Engine) executeNested(ctx context.Context, parent, name string, args ma
 	putDuration(end, duration)
 	putDetails(end, details)
 	e.DispatchEvent(runCtx, "tool_execution_end", end)
-	res := map[string]any{"content": out, "isError": isErr, "toolCallId": id}
-	if len(structured) > 0 {
-		var v any
-		if json.Unmarshal(structured, &v) == nil {
-			res["structuredContent"] = v
-		}
+	out, isErr, rewritten := e.applyToolResultHook(runCtx, id, name, parent, args, out, isErr, details)
+	return nestedOutcome{
+		content: out, isError: isErr, toolCallID: id, structured: structured, usage: usage, rewritten: rewritten,
 	}
-	if usage != nil {
-		res["usage"] = usage
+}
+
+// runLoose runs a script tool call that has no nested-call scope.
+// It still applies tool hooks and waits for MCP, and it records nothing.
+func (e *Engine) runLoose(ctx context.Context, name string, args map[string]any) nestedOutcome {
+	if args == nil {
+		args = map[string]any{}
 	}
-	return res
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if reason, skip := uncallableTool(e, name); skip {
+		return nestedOutcome{content: reason, isError: true}
+	}
+	id := ext.ToolCallID(ctx)
+	args, reason, blocked := e.applyToolCallHook(ctx, id, name, "", args)
+	if blocked {
+		return nestedOutcome{content: reason, isError: true}
+	}
+	out, isErr, structured, usage, details := e.runNestedTool(ctx, id, name, args)
+	out, isErr, rewritten := e.applyToolResultHook(ctx, id, name, "", args, out, isErr, details)
+	return nestedOutcome{content: out, isError: isErr, structured: structured, usage: usage, rewritten: rewritten}
+}
+
+func scriptToolText(name string, out nestedOutcome) (string, bool) {
+	if !out.rewritten && (name == "bash" || name == "powershell") && len(out.structured) > 0 {
+		return string(out.structured), out.isError
+	}
+	return out.content, out.isError
+}
+
+func uncallableTool(e *Engine, name string) (string, bool) {
+	if info, ok := e.toolInfo(name); ok && !ext.Callable(info.Exposure) {
+		return "tool is not callable", true
+	}
+	return "", false
 }
 
 func (e *Engine) runNestedTool(ctx context.Context, id, name string, args map[string]any) (string, bool, json.RawMessage, *ai.Usage, json.RawMessage) {
-	if info, ok := e.toolInfo(name); ok && !ext.Callable(info.Exposure) {
-		return "tool is not callable", true, nil, nil, nil
+	if reason, skip := uncallableTool(e, name); skip {
+		return reason, true, nil, nil, nil
 	}
+	e.waitMCPForCall(ctx, name, args)
 	if e.Tools == nil || !e.Tools.Has(name) {
 		return "unknown tool: " + name, true, nil, nil, nil
 	}

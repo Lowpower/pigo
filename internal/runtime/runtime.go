@@ -1415,31 +1415,67 @@ func (e *Engine) emitSpanEvent(event string, payload map[string]any) {
 	}
 }
 
+// applyToolCallHook runs tool_call. args is the input after a rewrite.
+// blocked is true when the tool must not run; reason is the error text.
+// parent is set for a call another tool made, and is omitted otherwise.
+func (e *Engine) applyToolCallHook(ctx context.Context, id, name, parent string, args map[string]any) (map[string]any, string, bool) {
+	payload := map[string]any{
+		"toolCallId": id, "toolName": name, "input": args,
+	}
+	if parent != "" {
+		payload["parentToolCallId"] = parent
+	}
+	pre := e.DispatchEvent(ctx, "tool_call", payload)
+	if v := asMap(pre["input"]); v != nil {
+		args = v
+	}
+	if !asBool(pre["block"]) {
+		return args, "", false
+	}
+	if asBool(pre["terminate"]) {
+		e.mu.Lock()
+		e.stopAfterTools = true
+		e.mu.Unlock()
+	}
+	reason := asString(pre["reason"])
+	if reason == "" {
+		reason = "blocked by extension"
+	}
+	return args, reason, true
+}
+
+// applyToolResultHook runs tool_result. rewritten is true when content changed.
+func (e *Engine) applyToolResultHook(ctx context.Context, id, name, parent string, args map[string]any, content string, isErr bool, details json.RawMessage) (string, bool, bool) {
+	payload := map[string]any{
+		"toolCallId": id, "toolName": name, "input": args,
+		"content": content, "isError": isErr,
+	}
+	if parent != "" {
+		payload["parentToolCallId"] = parent
+	}
+	putDetails(payload, details)
+	post := e.DispatchEvent(ctx, "tool_result", payload)
+	next := content
+	if v, ok := post["content"]; ok {
+		next = fmt.Sprint(v)
+	}
+	if v, ok := post["isError"]; ok {
+		isErr = asBool(v)
+	}
+	return next, isErr, next != content
+}
+
 // Executor returns the tool executor for the agent loop.
 func (e *Engine) Executor() agent.ToolExecutor {
 	return agent.ToolFunc(func(ctx context.Context, c agent.ToolCall) (string, bool) {
 		if e.Tools == nil {
 			return "", true
 		}
-		payload := map[string]any{
-			"toolCallId": c.ID, "toolName": c.Name, "input": c.Args,
-		}
-		pre := e.DispatchEvent(ctx, "tool_call", payload)
-		if v := asMap(pre["input"]); v != nil {
-			c.Args = v
-		}
-		if asBool(pre["block"]) {
-			if asBool(pre["terminate"]) {
-				e.mu.Lock()
-				e.stopAfterTools = true
-				e.mu.Unlock()
-			}
-			reason := asString(pre["reason"])
-			if reason == "" {
-				reason = "blocked by extension"
-			}
+		args, reason, blocked := e.applyToolCallHook(ctx, c.ID, c.Name, "", c.Args)
+		if blocked {
 			return reason, true
 		}
+		c.Args = args
 		e.DispatchEvent(ctx, "tool_execution_start", map[string]any{
 			"toolCallId": c.ID, "toolName": c.Name, "input": c.Args,
 		})
@@ -1475,18 +1511,7 @@ func (e *Engine) Executor() agent.ToolExecutor {
 		putDuration(end, duration)
 		putDetails(end, details.Raw)
 		e.DispatchEvent(ctx, "tool_execution_end", end)
-		resultPayload := map[string]any{
-			"toolCallId": c.ID, "toolName": c.Name, "input": c.Args,
-			"content": result, "isError": isErr,
-		}
-		putDetails(resultPayload, details.Raw)
-		post := e.DispatchEvent(ctx, "tool_result", resultPayload)
-		if v, ok := post["content"]; ok {
-			result = fmt.Sprint(v)
-		}
-		if v, ok := post["isError"]; ok {
-			isErr = asBool(v)
-		}
+		result, isErr, _ = e.applyToolResultHook(ctx, c.ID, c.Name, "", c.Args, result, isErr, details.Raw)
 		normalized, imgErr := tools.NormalizeToolResultImages(result, e.Opts.Config.AutoResize(), e.currentModel().ImageResize())
 		if imgErr != nil {
 			return imgErr.Error(), true
