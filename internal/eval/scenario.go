@@ -88,13 +88,16 @@ func defaultScenarioName(p string) string {
 
 func isContextDocFile(rel string) bool {
 	slash := filepath.ToSlash(rel)
-	base := strings.ToLower(filepath.Base(slash))
-	switch base {
+	dir, file := path.Split(slash)
+	// .pigo/AGENTS.md is not a context file. pi v1.3.0 does not load it.
+	if strings.EqualFold(strings.TrimSuffix(dir, "/"), ".pigo") && strings.EqualFold(file, "AGENTS.md") {
+		return false
+	}
+	switch strings.ToLower(filepath.Base(slash)) {
 	case "agents.md", "claude.md", "agents.override.md":
 		return true
 	}
-	dir, file := path.Split(slash)
-	return strings.EqualFold(strings.TrimSuffix(dir, "/"), ".pigo") && strings.EqualFold(file, "AGENTS.md")
+	return false
 }
 
 func stripContextDocs(files map[string]string) map[string]string {

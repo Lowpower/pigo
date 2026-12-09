@@ -8,7 +8,7 @@ text. Session JSONL is copied next to `report.json`.
 
 `*.docs.json` files are documentation-lift comparisons. The same case runs as
 `without_docs` and `with_docs`: the baseline drops context-doc files
-(`AGENTS.md`, `CLAUDE.md`, overrides, `.pigo/AGENTS.md`) and does not inject
+(`AGENTS.md`, `CLAUDE.md`, overrides) and does not inject
 `<project_context>`; the candidate keeps the files and the default prompt.
 Other files are seeded on both arms. Host cases (`smoke.json` and any other
 non-`*.docs.json`) still run once.

@@ -107,8 +107,13 @@ issue yourself and attach the zip.
 
 ## Context files
 
-Unless `--no-context-files` is set, pigo appends `AGENTS.md` / `CLAUDE.md` from
-the cwd (and `cwd/.pigo/AGENTS.md` when the project is trusted).
+Unless `--no-context-files` is set, pigo appends one context file from the
+agent directory, then one from each directory from the filesystem root down
+to the cwd. In each directory the first regular file wins, in this order:
+`AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD`.
+A linked worktree nested inside its main repository skips the main
+repository's context file when it has the same name, so that file is not
+applied twice.
 
 ### System prompt files
 
