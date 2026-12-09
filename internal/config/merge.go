@@ -1,8 +1,9 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
-	"os"
+	"errors"
 	"path/filepath"
 
 	"github.com/Lowpower/pigo/internal/bom"
@@ -73,13 +74,25 @@ type projectOverlay struct {
 // ApplyProject overlays cwd/.pigo/settings.json onto user when trusted.
 // Missing or unreadable project files leave user unchanged.
 // An invalid sessionShareDestination is an error and the overlay is not applied.
+// A busy settings lock is returned. Legacy keys are applied in memory and
+// are not written back here.
 func ApplyProject(user Config, cwd string, trusted bool) (Config, error) {
 	if !trusted || cwd == "" {
 		return user, nil
 	}
-	b, err := os.ReadFile(filepath.Join(ProjectDir(cwd), "settings.json"))
+	b, err := readSettingsLocked(filepath.Join(ProjectDir(cwd), "settings.json"))
 	if err != nil {
+		if errors.Is(err, errSettingsBusy) {
+			return user, err
+		}
 		return user, nil
+	}
+	if len(bytes.TrimSpace(b)) > 0 {
+		migrated, mErr := migrateSettingsBytes(b)
+		if mErr != nil {
+			return user, nil
+		}
+		b = migrated
 	}
 	dest, present, destErr := sessionShareDestinationIn(b)
 	if present && destErr != nil {

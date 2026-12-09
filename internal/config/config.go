@@ -601,6 +601,7 @@ func DefaultConfigDir() string {
 }
 
 // Load reads settings.json from configDir. A missing file is not an error.
+// Legacy keys are applied in memory. The file is rewritten on the next Save.
 func Load(configDir string) (Config, error) {
 	v := viper.New()
 	v.SetConfigName("settings")
@@ -625,13 +626,20 @@ func Load(configDir string) (Config, error) {
 	var cfg Config
 	var file []byte
 	settingsPath := filepath.Join(configDir, "settings.json")
-	if b, err := os.ReadFile(settingsPath); err != nil {
-		if !os.IsNotExist(err) {
-			return cfg, err
-		}
-	} else {
+	b, err := readSettingsLocked(settingsPath)
+	if err != nil && !os.IsNotExist(err) {
+		return cfg, err
+	}
+	if err == nil {
 		file = b
-		if err := v.MergeConfig(bytes.NewReader(bom.Strip(b))); err != nil {
+		if len(bytes.TrimSpace(bom.Strip(b))) > 0 {
+			migrated, mErr := migrateSettingsBytes(b)
+			if mErr != nil {
+				return cfg, mErr
+			}
+			file = migrated
+		}
+		if err := v.MergeConfig(bytes.NewReader(bom.Strip(file))); err != nil {
 			return cfg, err
 		}
 	}
@@ -664,10 +672,10 @@ func Load(configDir string) (Config, error) {
 	if cfg.Thinking == "" && cfg.DefaultThinkingLevel != "" {
 		cfg.Thinking = cfg.DefaultThinkingLevel
 	}
-	applyThinkingAlias(configDir, &cfg)
+	applyThinkingAlias(file, &cfg)
 	applyThinkingDefault(&cfg)
 	applyNestedCompaction(&cfg)
-	fillPackagesFromFile(configDir, &cfg)
+	fillPackages(file, &cfg)
 	// Session current starts at the saved default (settings.json uses default*).
 	if cfg.DefaultProvider != "" {
 		cfg.Provider = cfg.DefaultProvider
@@ -678,16 +686,12 @@ func Load(configDir string) (Config, error) {
 	return cfg, nil
 }
 
-func applyThinkingAlias(configDir string, cfg *Config) {
-	if cfg.DefaultThinkingLevel == "" {
-		return
-	}
-	b, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
-	if err != nil {
+func applyThinkingAlias(file []byte, cfg *Config) {
+	if cfg.DefaultThinkingLevel == "" || len(file) == 0 {
 		return
 	}
 	var raw map[string]any
-	if json.Unmarshal(bom.Strip(b), &raw) != nil {
+	if json.Unmarshal(bom.Strip(file), &raw) != nil {
 		return
 	}
 	if _, ok := raw["thinking"]; ok {
@@ -786,9 +790,8 @@ func quietStartupIn(raw []byte) (value any, present bool, err error) {
 	return nil, true, invalidQuietStartup(string(trimmed))
 }
 
-func fillPackagesFromFile(configDir string, cfg *Config) {
-	b, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
-	if err != nil {
+func fillPackages(b []byte, cfg *Config) {
+	if len(bytes.TrimSpace(b)) == 0 {
 		return
 	}
 	var extra struct {
@@ -884,23 +887,30 @@ func fillPackagesFromFile(configDir string, cfg *Config) {
 }
 
 // Save writes settings.json, merging with any existing file so extra keys
-// (and packages/extensions) are not dropped.
+// (and packages/extensions) are not dropped. The read-merge-write holds a
+// file lock and retries while another writer holds it. Legacy keys are
+// rewritten in the saved file.
 func Save(configDir string, cfg Config) error {
 	if err := os.MkdirAll(configDir, 0o700); err != nil {
 		return err
 	}
-	path := filepath.Join(configDir, "settings.json")
-	existing := map[string]any{}
-	if b, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(bom.Strip(b), &existing)
-	}
 	(&cfg).ensureAnalyticsTrackingID()
-	mergeSaveMap(existing, cfg)
-	b, err := json.MarshalIndent(existing, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, append(b, '\n'), 0o644)
+	path := filepath.Join(configDir, "settings.json")
+	return modifySettingsLocked(path, func(current []byte) ([]byte, error) {
+		existing := map[string]any{}
+		if len(bytes.TrimSpace(current)) > 0 && json.Unmarshal(bom.Strip(current), &existing) == nil && existing != nil {
+			migrateSettings(existing)
+		}
+		if existing == nil {
+			existing = map[string]any{}
+		}
+		mergeSaveMap(existing, cfg)
+		b, err := json.MarshalIndent(existing, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		return append(b, '\n'), nil
+	})
 }
 
 func mergeSaveMap(existing map[string]any, cfg Config) {
