@@ -58,7 +58,7 @@ func TestGlobalAgentDirAndCaseVariants(t *testing.T) {
 	}
 }
 
-func TestBuildSkipsUntrustedProjectAgents(t *testing.T) {
+func TestProjectDotPigoAgentsIsNotContext(t *testing.T) {
 	cwd := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(cwd, ".pigo"), 0o755); err != nil {
 		t.Fatal(err)
@@ -69,16 +69,14 @@ func TestBuildSkipsUntrustedProjectAgents(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cwd, ".pigo", "AGENTS.md"), []byte("project-secret"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	untrusted := Build(Options{Cwd: cwd})
-	if !strings.Contains(untrusted, "root-agents") {
-		t.Fatalf("missing root AGENTS.md:\n%s", untrusted)
-	}
-	if strings.Contains(untrusted, "project-secret") {
-		t.Fatalf("untrusted loaded .pigo/AGENTS.md:\n%s", untrusted)
-	}
-	trusted := Build(Options{Cwd: cwd, ProjectTrusted: true})
-	if !strings.Contains(trusted, "project-secret") {
-		t.Fatalf("trusted missing .pigo/AGENTS.md:\n%s", trusted)
+	for _, trusted := range []bool{false, true} {
+		got := Build(Options{Cwd: cwd, ProjectTrusted: trusted})
+		if !strings.Contains(got, "root-agents") {
+			t.Fatalf("trusted=%v missing root AGENTS.md:\n%s", trusted, got)
+		}
+		if strings.Contains(got, "project-secret") {
+			t.Fatalf("trusted=%v loaded .pigo/AGENTS.md:\n%s", trusted, got)
+		}
 	}
 }
 
@@ -111,22 +109,318 @@ func TestContextFilePathsMatchesLoadedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := ContextFilePaths(nested, agent, true)
-	want := []string{global, override, root, project}
-	if len(got) != len(want) {
+	got := filterUnder(ContextFilePaths(nested, agent), cwd, agent)
+	want := []string{global, root, override}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("paths=%v want %v", got, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("paths[%d]=%s want %s (all=%v)", i, got[i], want[i], got)
+}
+
+func TestOneContextFilePerDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("agents-body"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("claude-body"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := Build(Options{Cwd: dir})
+	if !strings.Contains(got, "agents-body") || strings.Contains(got, "claude-body") {
+		t.Fatalf("want only AGENTS.md:\n%s", got)
+	}
+}
+
+func TestAgentsMDPreferredOverClaude(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.MD"), []byte("caps-body"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("claude-body"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := Build(Options{Cwd: dir})
+	if !strings.Contains(got, "caps-body") || strings.Contains(got, "claude-body") {
+		t.Fatalf("want AGENTS.MD:\n%s", got)
+	}
+}
+
+func TestDirectoryCandidateFallsThrough(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "AGENTS.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("claude-body"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := Build(Options{Cwd: dir})
+	if !strings.Contains(got, "claude-body") {
+		t.Fatalf("directory AGENTS.md should fall through:\n%s", got)
+	}
+}
+
+func TestContextFilesWalkAboveGitInRootOrder(t *testing.T) {
+	base := t.TempDir()
+	agent := t.TempDir()
+	repo := filepath.Join(base, "repo")
+	nested := filepath.Join(repo, "svc")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	above := filepath.Join(base, "AGENTS.md")
+	repoFile := filepath.Join(repo, "AGENTS.md")
+	nestedFile := filepath.Join(nested, "CLAUDE.md")
+	global := filepath.Join(agent, "AGENTS.md")
+	for _, item := range []struct{ path, body string }{
+		{above, "above"},
+		{repoFile, "repo"},
+		{nestedFile, "nested"},
+		{global, "global"},
+	} {
+		if err := os.WriteFile(item.path, []byte(item.body), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
-	untrusted := ContextFilePaths(nested, agent, false)
-	for _, p := range untrusted {
-		if p == project {
-			t.Fatalf("untrusted listed .pigo/AGENTS.md: %v", untrusted)
+	got := filterUnder(ContextFilePaths(nested, agent), base, agent)
+	want := []string{global, above, repoFile, nestedFile}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("paths=%v want %v", got, want)
+	}
+}
+
+func TestContextFilesBeyondTwelveAncestors(t *testing.T) {
+	root := t.TempDir()
+	dir := root
+	for i := 0; i < 14; i++ {
+		dir = filepath.Join(dir, "d")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	top := filepath.Join(root, "AGENTS.md")
+	leaf := filepath.Join(dir, "AGENTS.md")
+	if err := os.WriteFile(top, []byte("top"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(leaf, []byte("leaf"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := filterUnder(ContextFilePaths(dir, ""), root)
+	want := []string{top, leaf}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("paths=%v want %v", got, want)
+	}
+}
+
+func TestAgentDirContextFileOnce(t *testing.T) {
+	dir := t.TempDir()
+	agents := filepath.Join(dir, "AGENTS.md")
+	if err := os.WriteFile(agents, []byte("once"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := filterUnder(ContextFilePaths(dir, dir), dir)
+	if len(got) != 1 || got[0] != agents {
+		t.Fatalf("paths=%v", got)
+	}
+}
+
+func TestNestedWorktreeSkipsMainContextFile(t *testing.T) {
+	repo := t.TempDir()
+	wtGit := filepath.Join(repo, ".git", "worktrees", "feat")
+	feat := filepath.Join(repo, "nested", "feat")
+	sub := filepath.Join(feat, "sub")
+	if err := os.MkdirAll(wtGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeGitFile(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/main\n")
+	writeGitFile(t, filepath.Join(wtGit, "HEAD"), "ref: refs/heads/feat\n")
+	writeGitFile(t, filepath.Join(wtGit, "commondir"), "../..\n")
+	writeGitFile(t, filepath.Join(feat, ".git"), "gitdir: "+wtGit+"\n")
+	mainAgents := filepath.Join(repo, "AGENTS.md")
+	wtAgents := filepath.Join(feat, "AGENTS.md")
+	writeGitFile(t, mainAgents, "main-agents")
+	writeGitFile(t, wtAgents, "wt-agents")
+
+	got := filterUnder(ContextFilePaths(sub, ""), repo)
+	if strings.Join(got, "\n") != wtAgents {
+		t.Fatalf("paths=%v want %s", got, wtAgents)
+	}
+}
+
+func TestNestedWorktreeSymlinkSkipsMainContextFile(t *testing.T) {
+	repo := t.TempDir()
+	wtGit := filepath.Join(repo, ".git", "worktrees", "feat")
+	feat := filepath.Join(repo, "nested", "feat")
+	if err := os.MkdirAll(wtGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(feat, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeGitFile(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/main\n")
+	writeGitFile(t, filepath.Join(wtGit, "HEAD"), "ref: refs/heads/feat\n")
+	writeGitFile(t, filepath.Join(wtGit, "commondir"), "../..\n")
+	writeGitFile(t, filepath.Join(feat, ".git"), "gitdir: "+wtGit+"\n")
+	mainAgents := filepath.Join(repo, "AGENTS.md")
+	wtAgents := filepath.Join(feat, "AGENTS.md")
+	writeGitFile(t, mainAgents, "shared-agents")
+	if err := os.Symlink(mainAgents, wtAgents); err != nil {
+		t.Fatal(err)
+	}
+	got := filterUnder(ContextFilePaths(feat, ""), repo)
+	if strings.Join(got, "\n") != wtAgents {
+		t.Fatalf("paths=%v want %s", got, wtAgents)
+	}
+}
+
+func TestNestedWorktreeKeepsDifferentBasename(t *testing.T) {
+	repo := t.TempDir()
+	wtGit := filepath.Join(repo, ".git", "worktrees", "feat")
+	feat := filepath.Join(repo, "nested", "feat")
+	if err := os.MkdirAll(wtGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(feat, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeGitFile(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/main\n")
+	writeGitFile(t, filepath.Join(wtGit, "HEAD"), "ref: refs/heads/feat\n")
+	writeGitFile(t, filepath.Join(wtGit, "commondir"), "../..\n")
+	writeGitFile(t, filepath.Join(feat, ".git"), "gitdir: "+wtGit+"\n")
+	mainAgents := filepath.Join(repo, "AGENTS.md")
+	wtClaude := filepath.Join(feat, "CLAUDE.md")
+	writeGitFile(t, mainAgents, "main-agents")
+	writeGitFile(t, wtClaude, "wt-claude")
+	got := filterUnder(ContextFilePaths(feat, ""), repo)
+	want := []string{mainAgents, wtClaude}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("paths=%v want %v", got, want)
+	}
+}
+
+func TestOrdinaryRepoKeepsAncestorContext(t *testing.T) {
+	repo := t.TempDir()
+	sub := filepath.Join(repo, "sub")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeGitFile(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/main\n")
+	root := filepath.Join(repo, "AGENTS.md")
+	nested := filepath.Join(sub, "AGENTS.md")
+	writeGitFile(t, root, "root")
+	writeGitFile(t, nested, "nested")
+	got := filterUnder(ContextFilePaths(sub, ""), repo)
+	want := []string{root, nested}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("paths=%v want %v", got, want)
+	}
+}
+
+func TestSiblingWorktreeKeepsAncestorContext(t *testing.T) {
+	parent := t.TempDir()
+	main := filepath.Join(parent, "main")
+	feat := filepath.Join(parent, "feat")
+	wtGit := filepath.Join(main, ".git", "worktrees", "feat")
+	if err := os.MkdirAll(wtGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(feat, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeGitFile(t, filepath.Join(main, ".git", "HEAD"), "ref: refs/heads/main\n")
+	writeGitFile(t, filepath.Join(wtGit, "HEAD"), "ref: refs/heads/feat\n")
+	writeGitFile(t, filepath.Join(wtGit, "commondir"), "../..\n")
+	writeGitFile(t, filepath.Join(feat, ".git"), "gitdir: "+wtGit+"\n")
+	parentFile := filepath.Join(parent, "AGENTS.md")
+	mainFile := filepath.Join(main, "AGENTS.md")
+	featFile := filepath.Join(feat, "AGENTS.md")
+	writeGitFile(t, parentFile, "parent")
+	writeGitFile(t, mainFile, "main-body")
+	writeGitFile(t, featFile, "feat-body")
+	got := filterUnder(ContextFilePaths(feat, ""), parent)
+	want := []string{parentFile, featFile}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("paths=%v want %v", got, want)
+	}
+}
+
+func TestBareLayoutKeepsAncestorContext(t *testing.T) {
+	proj := t.TempDir()
+	bare := filepath.Join(proj, ".bare")
+	main := filepath.Join(proj, "main")
+	if err := os.MkdirAll(bare, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(main, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeGitFile(t, filepath.Join(bare, "HEAD"), "ref: refs/heads/main\n")
+	writeGitFile(t, filepath.Join(main, ".git"), "gitdir: "+bare+"\n")
+	outer := filepath.Join(proj, "AGENTS.md")
+	inner := filepath.Join(main, "AGENTS.md")
+	writeGitFile(t, outer, "outer")
+	writeGitFile(t, inner, "inner")
+	got := filterUnder(ContextFilePaths(main, ""), proj)
+	want := []string{outer, inner}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("paths=%v want %v", got, want)
+	}
+}
+
+func TestSubmoduleKeepsAncestorContext(t *testing.T) {
+	repo := t.TempDir()
+	modGit := filepath.Join(repo, ".git", "modules", "sub")
+	sub := filepath.Join(repo, "sub")
+	if err := os.MkdirAll(modGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeGitFile(t, filepath.Join(modGit, "HEAD"), "ref: refs/heads/main\n")
+	writeGitFile(t, filepath.Join(sub, ".git"), "gitdir: "+modGit+"\n")
+	root := filepath.Join(repo, "AGENTS.md")
+	nested := filepath.Join(sub, "AGENTS.md")
+	writeGitFile(t, root, "root")
+	writeGitFile(t, nested, "nested")
+	got := filterUnder(ContextFilePaths(sub, ""), repo)
+	want := []string{root, nested}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("paths=%v want %v", got, want)
+	}
+}
+
+func writeGitFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func filterUnder(paths []string, roots ...string) []string {
+	var out []string
+	for _, p := range paths {
+		for _, root := range roots {
+			rel, err := filepath.Rel(root, p)
+			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				continue
+			}
+			out = append(out, p)
+			break
 		}
 	}
+	return out
 }
 
 func TestDiscoverTemplates(t *testing.T) {

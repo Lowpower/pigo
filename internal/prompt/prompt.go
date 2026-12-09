@@ -79,7 +79,7 @@ func Collect(opts Options) SectionSet {
 		s.setTagged(SectionAddendum, strings.Join(appends, "\n"))
 	}
 	if !opts.NoContextFiles {
-		s.setTagged(SectionProjectContext, renderProjectContext(loadContextFiles(opts.Cwd, opts.AgentDir, opts.ProjectTrusted)))
+		s.setTagged(SectionProjectContext, renderProjectContext(loadContextFiles(opts.Cwd, opts.AgentDir)))
 	}
 	if tool := skillFileReadTool(opts.Tools); tool != "" && len(opts.Skills) > 0 {
 		s.setTagged(SectionSkills, strings.TrimSpace(skills.FormatForPrompt(opts.Skills, tool)))
@@ -212,9 +212,11 @@ func skillFileReadTool(tools []ai.Tool) string {
 	return ""
 }
 
-// ContextFilePaths returns the AGENTS.md / CLAUDE.md / override files that
-// Build injects, in load order.
-func ContextFilePaths(cwd, agentDir string, trusted bool) []string {
+// ContextFilePaths returns the context files Build injects, in load order.
+// The agent directory contributes first. Each later directory, from the
+// filesystem root down to cwd, contributes at most one of
+// AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md, or CLAUDE.MD.
+func ContextFilePaths(cwd, agentDir string) []string {
 	var paths []string
 	seen := map[string]bool{}
 	add := func(p string) {
@@ -224,36 +226,33 @@ func ContextFilePaths(cwd, agentDir string, trusted bool) []string {
 		seen[p] = true
 		paths = append(paths, p)
 	}
-	collectDir := func(dir string, includeDotPigo bool) {
-		if p := firstExisting(dir, "AGENTS.override.md"); p != "" {
-			add(p)
-		} else {
-			add(firstExisting(dir, "AGENTS.md", "AGENTS.MD"))
-			add(firstExisting(dir, "CLAUDE.md", "CLAUDE.MD"))
-		}
-		if includeDotPigo {
-			add(filepath.Join(dir, ".pigo", "AGENTS.md"))
-		}
-	}
 	if agentDir != "" {
-		collectDir(agentDir, false)
+		if abs, err := filepath.Abs(agentDir); err == nil {
+			agentDir = abs
+		}
+		add(contextFileInDir(agentDir))
 	}
 	if cwd == "" {
 		return paths
 	}
-	dir := cwd
-	for i := 0; i < 12; i++ {
-		collectDir(dir, trusted)
+	dir, err := filepath.Abs(cwd)
+	if err != nil {
+		dir = filepath.Clean(cwd)
+	}
+	shadowed := shadowedContextFile(dir)
+	var ancestors []string
+	for {
+		if p := contextFileInDir(dir); p != "" && !contextFileShadowed(dir, p, shadowed) && !seen[p] {
+			ancestors = append([]string{p}, ancestors...)
+			seen[p] = true
+		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
 			break
 		}
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			break
-		}
 		dir = parent
 	}
-	return paths
+	return append(paths, ancestors...)
 }
 
 // SystemPromptFilePaths returns discovered SYSTEM.md and APPEND_SYSTEM.md
@@ -309,9 +308,9 @@ func readPromptFile(path string) string {
 	return strings.TrimRight(string(b), "\n")
 }
 
-func loadContextFiles(cwd, agentDir string, trusted bool) []contextFile {
+func loadContextFiles(cwd, agentDir string) []contextFile {
 	var files []contextFile
-	for _, p := range ContextFilePaths(cwd, agentDir, trusted) {
+	for _, p := range ContextFilePaths(cwd, agentDir) {
 		b, err := os.ReadFile(p)
 		if err != nil {
 			continue
@@ -319,16 +318,6 @@ func loadContextFiles(cwd, agentDir string, trusted bool) []contextFile {
 		files = append(files, contextFile{path: p, content: string(b)})
 	}
 	return files
-}
-
-func firstExisting(dir string, names ...string) string {
-	for _, name := range names {
-		p := filepath.Join(dir, name)
-		if fileExists(p) {
-			return p
-		}
-	}
-	return ""
 }
 
 func fileExists(path string) bool {

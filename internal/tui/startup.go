@@ -148,7 +148,7 @@ func (m Model) startupResources() string {
 		sections = append(sections, m.loadedSection("System prompt", joinCompact(compact, false), joinExpanded(expanded)))
 	}
 	if m.engine == nil || !m.engine.Opts.NoContextFiles {
-		if files := prompt.ContextFilePaths(cwd, agentDir, trusted); len(files) > 0 {
+		if files := prompt.ContextFilePaths(cwd, agentDir); len(files) > 0 {
 			compact := make([]string, 0, len(files))
 			expanded := make([]string, 0, len(files))
 			for _, p := range files {

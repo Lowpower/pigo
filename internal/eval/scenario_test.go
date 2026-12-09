@@ -59,7 +59,7 @@ func TestStripContextDocsKeepsNonDocFiles(t *testing.T) {
 		"readme.txt":         "keep",
 		"src/main.go":        "package main",
 	})
-	if len(got) != 2 || got["readme.txt"] != "keep" || got["src/main.go"] != "package main" {
+	if len(got) != 3 || got["readme.txt"] != "keep" || got["src/main.go"] != "package main" || got[".pigo/AGENTS.md"] != "secret" {
 		t.Fatalf("got %+v", got)
 	}
 }
