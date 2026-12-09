@@ -47,9 +47,9 @@ same persistent choices (not the session-only ones). A change is stored in
 an exclusive lock. Switching to another session directory uses the saved
 decision and the default, without the startup selector.
 
-Untrusted projects skip `cwd/.pigo/settings.json`, `SYSTEM.md`,
-`APPEND_SYSTEM.md`, prompts, themes, skills, extensions, package trees under
-`.pigo/npm` / `.pigo/git`, and `cwd/.pigo/sandbox.json`.
+Untrusted projects skip `cwd/.pigo/settings.json`, `cwd/.pigo/mcp.json`,
+`SYSTEM.md`, `APPEND_SYSTEM.md`, prompts, themes, skills, extensions, package
+trees under `.pigo/npm` / `.pigo/git`, and `cwd/.pigo/sandbox.json`.
 
 ## Extensions
 

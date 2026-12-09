@@ -147,7 +147,7 @@ func (s *Store) mutate(fn func(map[string]bool)) error {
 }
 
 var trustRequiring = []string{
-	"settings.json", "extensions", "skills", "prompts", "themes",
+	"settings.json", "mcp.json", "extensions", "skills", "prompts", "themes",
 	"SYSTEM.md", "APPEND_SYSTEM.md", "npm", "git", "sandbox.json",
 }
 
