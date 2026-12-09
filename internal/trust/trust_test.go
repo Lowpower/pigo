@@ -44,6 +44,22 @@ func TestHasProjectResourcesSandboxJSON(t *testing.T) {
 	}
 }
 
+func TestHasProjectResourcesMCPJSON(t *testing.T) {
+	cwd := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(cwd, ".pigo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cwd, ".pigo", "mcp.json"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !HasProjectResources(cwd) {
+		t.Fatal("expected .pigo/mcp.json to require trust")
+	}
+	if Decide(nil, cwd, Options{Default: "ask"}) {
+		t.Fatal("ask with only .pigo/mcp.json and no saved decision should be untrusted")
+	}
+}
+
 func TestHasProjectResources(t *testing.T) {
 	cwd := t.TempDir()
 	if HasProjectResources(cwd) {
