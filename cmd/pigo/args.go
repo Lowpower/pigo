@@ -12,6 +12,7 @@ import (
 	"github.com/Lowpower/pigo/internal/ai"
 	"github.com/Lowpower/pigo/internal/models"
 	"github.com/Lowpower/pigo/internal/tools"
+	"github.com/Lowpower/pigo/internal/tui"
 )
 
 // expandShortFlags rewrites two-letter flags before cobra sees them.
@@ -122,6 +123,21 @@ func resolvePromptInput(input string) string {
 		return input
 	}
 	return string(body)
+}
+
+func interactiveStartup(initial string, rest []string, images []ai.ImageContent) []tui.StartupPrompt {
+	texts := printPrompts(initial, rest, len(images) > 0)
+	if len(texts) == 0 {
+		return nil
+	}
+	out := make([]tui.StartupPrompt, len(texts))
+	for i, text := range texts {
+		out[i].Text = text
+	}
+	if len(images) > 0 {
+		out[0].Images = images
+	}
+	return out
 }
 
 func printPrompts(initial string, rest []string, hasImages bool) []string {

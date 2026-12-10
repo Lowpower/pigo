@@ -102,6 +102,15 @@ type queuedPrompt struct {
 	images []ai.ImageContent
 }
 
+// StartupPrompt is one CLI message sent after the TUI is on screen.
+// Images are attached to the first prompt only.
+type StartupPrompt struct {
+	Text   string
+	Images []ai.ImageContent
+}
+
+type startupPromptMsg struct{}
+
 // Model is the interactive TUI: it drives the agent loop (internal/agent)
 // with real tools (internal/tools) and a provider (internal/ai), streaming the
 // assistant response to screen live (plain text during the turn), then rendering
@@ -115,9 +124,11 @@ type Model struct {
 	termColorsOK bool
 	editor       promptEditor
 
-	transcript []entry
-	history    []ai.Message // raw user/assistant messages carried across turns
-	queued     []queuedPrompt
+	transcript  []entry
+	history     []ai.Message // raw user/assistant messages carried across turns
+	queued      []queuedPrompt
+	startup     []StartupPrompt
+	holdStartup bool
 
 	streaming         string // in-progress assistant text (plain)
 	streamingThinking string
@@ -411,10 +422,46 @@ func isTermQueryLeak(msg tea.KeyMsg) bool {
 
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd {
+	var cmd tea.Cmd
 	if m.cfg.HardwareCursor() {
-		return tea.Batch(textarea.Blink, tea.ShowCursor)
+		cmd = tea.Batch(textarea.Blink, tea.ShowCursor)
+	} else {
+		cmd = textarea.Blink
 	}
-	return textarea.Blink
+	if extra := m.startupCmd(); extra != nil {
+		cmd = tea.Batch(cmd, extra)
+	}
+	return cmd
+}
+
+// startupCmd asks Update to send CLI prompts once the program is running.
+// Resume keeps them until a session is adopted.
+func (m Model) startupCmd() tea.Cmd {
+	if m.holdStartup || len(m.startup) == 0 {
+		return nil
+	}
+	return func() tea.Msg { return startupPromptMsg{} }
+}
+
+func (m Model) dropStartup() Model {
+	m.startup = nil
+	m.holdStartup = false
+	return m
+}
+
+// releaseStartup starts the first CLI prompt and queues the rest.
+func (m Model) releaseStartup() (tea.Model, tea.Cmd) {
+	if len(m.startup) == 0 {
+		m.holdStartup = false
+		return m, nil
+	}
+	first := m.startup[0]
+	for _, p := range m.startup[1:] {
+		m.queued = append(m.queued, queuedPrompt{text: p.Text, images: p.Images})
+	}
+	m.startup = nil
+	m.holdStartup = false
+	return m.startTurn(first.Text, first.Images)
 }
 
 // overlayVisible reports whether a fullscreen layer is covering the editor.
@@ -492,6 +539,8 @@ func (m Model) Update(msg tea.Msg) (out tea.Model, nextCmd tea.Cmd) {
 			}
 		}
 		return m.startTurn(msg.user, msg.images)
+	case startupPromptMsg:
+		return m.releaseStartup()
 	case extShutdownMsg:
 		m.quitting = true
 		return m, tea.Quit
@@ -2151,20 +2200,22 @@ func (m Model) renderMarkdown(s string) string {
 
 // Run starts the interactive TUI. It requires a TTY.
 func Run(cfg config.Config) error {
-	return RunEngine(cfg, nil)
+	return RunEngine(cfg, nil, nil)
 }
 
 // RunEngine starts the TUI with a preconfigured runtime engine (session, tools, skills).
-func RunEngine(cfg config.Config, eng *runtime.Engine) error {
-	return runEngine(cfg, eng, false)
+// startup is sent once the TUI is showing. Pass nil when there is no CLI prompt.
+func RunEngine(cfg config.Config, eng *runtime.Engine, startup []StartupPrompt) error {
+	return runEngine(cfg, eng, false, startup)
 }
 
 // RunEngineResumePicker starts the TUI and opens the session picker (--resume).
-func RunEngineResumePicker(cfg config.Config, eng *runtime.Engine) error {
-	return runEngine(cfg, eng, true)
+// startup waits until a session is adopted. Cancelling the picker drops it.
+func RunEngineResumePicker(cfg config.Config, eng *runtime.Engine, startup []StartupPrompt) error {
+	return runEngine(cfg, eng, true, startup)
 }
 
-func runEngine(cfg config.Config, eng *runtime.Engine, openResume bool) (err error) {
+func runEngine(cfg config.Config, eng *runtime.Engine, openResume bool, startup []StartupPrompt) (err error) {
 	statusOn := false
 	defer func() {
 		rec := recover()
@@ -2208,6 +2259,8 @@ func runEngine(cfg config.Config, eng *runtime.Engine, openResume bool) (err err
 		next, _ := m.openSessionPicker()
 		m = next.(Model)
 	}
+	m.startup = startup
+	m.holdStartup = openResume && m.sessionPickerActive() && len(startup) > 0
 	drainPendingTTY()
 	// PIGO_PROGRAM_STATUS only. PI_PROGRAM_STATUS is not an alias.
 	statusOn = readProgramStatus(os.Stdin, os.Stdout, terminalColorQueryTimeout, os.Getenv("PIGO_PROGRAM_STATUS"))

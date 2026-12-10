@@ -267,6 +267,7 @@ func (m Model) handleSessionPickerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "cancel":
 		m.sessions = sessionPicker{}
+		m = m.dropStartup()
 		return m, nil
 	case "confirm":
 		return m.applyPickedSession()
@@ -355,10 +356,12 @@ func (m Model) applyPickedSession() (tea.Model, tea.Cmd) {
 	it, ok := m.sessions.current()
 	m.sessions = sessionPicker{}
 	if !ok {
+		m = m.dropStartup()
 		return m, nil
 	}
 	opened, err := session.Open(it.ID)
 	if err != nil {
+		m = m.dropStartup()
 		m.appendMeta("resume error: " + err.Error())
 		return m, nil
 	}

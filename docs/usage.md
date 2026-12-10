@@ -2,13 +2,19 @@
 
 ## Modes
 
-`--mode` is `text`, `json`, or `rpc`. Default: a TTY starts the interactive TUI;
-otherwise print/text mode.
+`--mode` is `text`, `json`, or `rpc`. `json` and `rpc` always use that mode.
+`text` and the default follow the terminal: `--print` / `-p`, a non-TTY stdin,
+or a non-TTY stdout selects print mode. Otherwise pigo opens the interactive
+TUI. A positional prompt or `--prompt` is sent as soon as the TUI is up.
+Further positional messages are sent in order, one turn at a time. `@file`
+arguments join that first message: text is inlined, images are attached.
+`pigo -r "hi"` waits until a session is picked; cancelling the picker drops
+the prompt.
 
 | Mode | Behaviour |
 | --- | --- |
-| interactive TUI | editor, slash commands, streaming |
-| `--print` / `-p` | one prompt, print the answer, exit |
+| interactive TUI | editor, slash commands, streaming. `pigo "hi"` opens the TUI and sends `hi` |
+| `--print` / `-p` | process the prompt and exit. Also used when stdin or stdout is not a terminal |
 | `--mode json` | JSONL agent events on stdout ([json.md](json.md)) |
 | `--mode rpc` | JSONL request/response on stdin/stdout ([rpc.md](rpc.md)) |
 
@@ -31,9 +37,9 @@ the version and key hints, hide the model scope and loaded resources).
 
 | Flag | Description |
 | --- | --- |
-| `-p`, `--print` | Non-interactive: process prompt and exit |
-| `--mode` | `text` / `json` / `rpc` |
-| `--prompt` | Prompt text (same as a positional prompt) |
+| `-p`, `--print` | Print mode: process the prompt and exit |
+| `--mode` | `text` / `json` / `rpc`. `text` still follows the TTY rules above |
+| `--prompt` | Prompt text, sent like a positional prompt |
 | `--config-dir` | Agent dir (default `~/.pigo/agent`; env `PIGO_CODING_AGENT_DIR`) |
 | `--continue`, `-c` | Continue the latest session for this cwd |
 | `--resume`, `-r` | Resume picker (interactive) or resume by `--session` |

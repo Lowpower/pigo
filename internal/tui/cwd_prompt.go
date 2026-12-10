@@ -34,10 +34,12 @@ func (m Model) finishAdopt(opened *session.Manager, cwdOverride string) (tea.Mod
 	if m.engine != nil {
 		ok, err := m.engine.ActivateSession(opened, cwdOverride)
 		if err != nil {
+			m = m.dropStartup()
 			m.appendMeta("resume error: " + err.Error())
 			return m, nil
 		}
 		if !ok {
+			m = m.dropStartup()
 			m.appendMeta("resume cancelled")
 			return m, nil
 		}
@@ -45,7 +47,7 @@ func (m Model) finishAdopt(opened *session.Manager, cwdOverride string) (tea.Mod
 	m.reloadFromSession()
 	m.refreshGit()
 	m.appendMeta(resumedSessionNote(opened))
-	return m, nil
+	return m.releaseStartup()
 }
 
 func (m Model) handleMissingCwdKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -59,15 +61,18 @@ func (m Model) handleMissingCwdKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "esc", "escape", "ctrl+c":
 		m.overlay = overlayNone
+		m = m.dropStartup()
 		return m, nil
 	case "enter":
 		if m.missingCwd.cursor != 0 {
 			m.overlay = overlayNone
+			m = m.dropStartup()
 			return m, nil
 		}
 		opened, err := session.Open(m.missingCwd.path)
 		if err != nil {
 			m.overlay = overlayNone
+			m = m.dropStartup()
 			m.appendMeta("resume error: " + err.Error())
 			return m, nil
 		}
