@@ -138,25 +138,18 @@ func TestRPCSetModelAndPrompt(t *testing.T) {
 	if atomic.LoadInt32(&calls) != 1 {
 		t.Fatalf("prompt calls = %d", calls)
 	}
-	dec := json.NewDecoder(strings.NewReader(out))
-	var sawReady, sawAgent bool
-	for {
-		var row map[string]any
-		if err := dec.Decode(&row); err != nil {
-			break
+	var sawModel bool
+	for _, row := range decodeRPCRows(t, out) {
+		if row["type"] == "ready" {
+			t.Fatalf("startup ready must not be emitted: %s", out)
 		}
-		typ, _ := row["type"].(string)
-		if typ == "ready" {
-			sawReady = true
-		}
-		if strings.Contains(typ, "agent") {
-			sawAgent = true
+		if row["type"] == "response" && row["command"] == "set_model" && row["success"] == true {
+			sawModel = true
 		}
 	}
-	if !sawReady {
-		t.Fatalf("missing ready event in %s", out)
+	if !sawModel {
+		t.Fatalf("missing set_model response in %s", out)
 	}
-	_ = sawAgent
 }
 
 // newPongEngine returns an engine whose provider always answers "pong".
