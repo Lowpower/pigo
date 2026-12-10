@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Lowpower/pigo/internal/agent"
 	"github.com/Lowpower/pigo/internal/ai"
 	"github.com/Lowpower/pigo/internal/auth"
 	"github.com/Lowpower/pigo/internal/codemode"
@@ -454,13 +455,12 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 			return nil
 		}
 		hist := history
+		var last []agent.Msg
 		for i, p := range prompts {
-			if err := eng.PrintText(ctx, out, hist, p, promptImagesFor(i, promptImages)); err != nil {
-				return err
-			}
+			last = eng.RunPrintPrompt(ctx, hist, p, promptImagesFor(i, promptImages))
 			hist = eng.History()
 		}
-		return nil
+		return finishPrintStatus(cmd, runtime.WritePrintText(out, last))
 	case "json":
 		prompts := printPrompts(prompt, restMsgs, len(promptImages) > 0)
 		if len(prompts) == 0 {
@@ -528,6 +528,18 @@ func resolveRootModel(agentDir string, cfg *config.Config, providerFlag, modelFl
 		cfg.Thinking = res.Thinking
 	}
 	return res.Model.Provider, res.Model.ID, nil
+}
+
+// finishPrintStatus reports a text-mode terminal failure the way pi v1.3.0 does.
+// The sentence is written to stderr as-is. Cobra would prefix it with "Error:",
+// so the command silences that printer before the process exits 1.
+func finishPrintStatus(cmd *cobra.Command, err error) error {
+	if err == nil {
+		return nil
+	}
+	fmt.Fprintln(cmd.ErrOrStderr(), err.Error())
+	cmd.SilenceErrors = true
+	return err
 }
 
 func promptImagesFor(i int, images []ai.ImageContent) []ai.ImageContent {

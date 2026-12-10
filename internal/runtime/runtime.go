@@ -2395,11 +2395,19 @@ func (e *Engine) PersistThinking(level string) error {
 	return config.Save(e.Opts.AgentDir, e.persistableConfig())
 }
 
-// PrintText streams a prompt to out as plain text (--mode text / --print).
+// PrintText runs one prompt and writes its settled text the way pi v1.3.0
+// text mode does: only the last message, after the run finishes.
 func (e *Engine) PrintText(ctx context.Context, out io.Writer, history []ai.Message, user string, images []ai.ImageContent) error {
+	return WritePrintText(out, e.RunPrintPrompt(ctx, history, user, images))
+}
+
+// RunPrintPrompt runs one text-mode prompt, including settle continuation,
+// and writes nothing. Assistant stop reasons stay on the returned transcript.
+func (e *Engine) RunPrintPrompt(ctx context.Context, history []ai.Message, user string, images []ai.ImageContent) []agent.Msg {
 	e.BeginUserRun()
 	hist := history
 	first := true
+	var last []agent.Msg
 	for {
 		var stream *agent.Stream
 		if first {
@@ -2408,38 +2416,72 @@ func (e *Engine) PrintText(ctx context.Context, out io.Writer, history []ai.Mess
 		} else {
 			stream = e.Continue(ctx, hist)
 		}
-		var last []agent.Msg
 		for ev := range stream.Events() {
-			switch ev.Type {
-			case agent.EventMessageUpdate:
-				if ev.AIEvent != nil && ev.AIEvent.Type == ai.EventTextDelta {
-					_, _ = io.WriteString(out, ev.AIEvent.Delta)
-				}
-			case agent.EventToolStart:
-				fmt.Fprintf(out, "\n⚙ %s\n", ev.ToolName)
-			case agent.EventAgentEnd:
+			if ev.Type == agent.EventAgentEnd {
 				last = ev.Messages
 			}
 		}
-		fmt.Fprintln(out)
 		e.PersistTranscript(last)
-		stopErr := printStopErr(last)
 		cont := e.BeforeSettle(ctx)
-		if stopErr != nil {
+		if printTerminalFailed(last) {
 			if cont {
 				e.DispatchEvent(settleNotifyCtx(ctx), "agent_settled", e.agentSettledPayload(ctx))
 				e.finishUserRun()
 			}
-			return stopErr
+			return last
 		}
 		if !cont {
-			if err := printLengthErr(last); err != nil {
-				return err
-			}
-			return nil
+			return last
 		}
 		hist = e.History()
 	}
+}
+
+// WritePrintText writes pi v1.3.0 text-mode output for one settled transcript.
+// Only the last message is considered. Text blocks are written to out, each
+// followed by a newline. An error or abort leaves out untouched and returns
+// the error sentence. A length stop writes the text blocks and returns
+// ErrOutputLimit.
+func WritePrintText(out io.Writer, last []agent.Msg) error {
+	a := terminalAssistant(last)
+	if a == nil {
+		return nil
+	}
+	if a.StopReason == ai.StopError || a.StopReason == ai.StopAborted {
+		msg := a.ErrorMessage
+		if msg == "" {
+			msg = "Request " + string(a.StopReason)
+		}
+		return fmt.Errorf("%s", msg)
+	}
+	for _, c := range a.Content {
+		if c == nil || c.Type != ai.KindText {
+			continue
+		}
+		if _, err := fmt.Fprintf(out, "%s\n", c.Text); err != nil {
+			return err
+		}
+	}
+	if a.StopReason == ai.StopLength {
+		return ErrOutputLimit
+	}
+	return nil
+}
+
+func terminalAssistant(last []agent.Msg) *ai.AssistantMessage {
+	if len(last) == 0 {
+		return nil
+	}
+	m := last[len(last)-1]
+	if m.Role != agent.RoleAssistant {
+		return nil
+	}
+	return m.Assistant
+}
+
+func printTerminalFailed(last []agent.Msg) bool {
+	a := terminalAssistant(last)
+	return a != nil && (a.StopReason == ai.StopError || a.StopReason == ai.StopAborted)
 }
 
 // WriteSessionHeader writes the session JSONL header as one JSON object.
@@ -2458,17 +2500,9 @@ func (outputLimitError) Error() string {
 	return "Response was truncated: the model reached its output token limit."
 }
 
-// ErrOutputLimit is returned by PrintText when the settled assistant reply
+// ErrOutputLimit is returned by WritePrintText when the settled assistant reply
 // stopped because it hit the output token limit. JSON mode does not return it.
 var ErrOutputLimit error = outputLimitError{}
-
-func printLengthErr(last []agent.Msg) error {
-	a := lastAssistantMsg(last)
-	if a != nil && a.StopReason == ai.StopLength {
-		return ErrOutputLimit
-	}
-	return nil
-}
 
 func printStopErr(last []agent.Msg) error {
 	for i := len(last) - 1; i >= 0; i-- {
