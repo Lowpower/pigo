@@ -1494,7 +1494,255 @@ func TestPrintTextStopExit(t *testing.T) {
 	if err := e.PrintText(context.Background(), &out, nil, "hi", nil); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "done") {
+	if out.String() != "done\n" {
+		t.Fatalf("stdout=%q", out.String())
+	}
+}
+
+func TestPrintTextWritesEachTextBlock(t *testing.T) {
+	e := &Engine{
+		Stream: func(ctx context.Context, _ ai.Context, _ ai.Options) (*ai.EventStream, error) {
+			return ai.EmitMessage(ctx, &ai.AssistantMessage{
+				Role:       ai.RoleAssistant,
+				StopReason: ai.StopStop,
+				Content: []*ai.Content{
+					{Type: ai.KindThinking, Thinking: "secret"},
+					{Type: ai.KindText, Text: "alpha\n"},
+					{Type: ai.KindText, Text: ""},
+					{Type: ai.KindText, Text: "beta"},
+				},
+			}), nil
+		},
+		Provider: "anthropic",
+		Tools:    tools.NewRegistry(),
+		Opts:     Options{Config: config.Config{Model: "x"}},
+	}
+	wireQueues(e)
+	var out bytes.Buffer
+	if err := e.PrintText(context.Background(), &out, nil, "hi", nil); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "alpha\n\n\nbeta\n" {
+		t.Fatalf("stdout=%q", out.String())
+	}
+}
+
+func TestPrintTextOmitsToolRounds(t *testing.T) {
+	var calls int32
+	e := &Engine{
+		Stream: func(ctx context.Context, _ ai.Context, _ ai.Options) (*ai.EventStream, error) {
+			n := atomic.AddInt32(&calls, 1)
+			if n == 1 {
+				return ai.EmitMessage(ctx, &ai.AssistantMessage{
+					Role:       ai.RoleAssistant,
+					StopReason: ai.StopToolUse,
+					Content: []*ai.Content{
+						{Type: ai.KindText, Text: "looking"},
+						{Type: ai.KindToolCall, ToolID: "c1", ToolName: "echo", Arguments: map[string]any{"text": "x"}},
+					},
+				}), nil
+			}
+			return ai.EmitMessage(ctx, &ai.AssistantMessage{
+				Role:       ai.RoleAssistant,
+				StopReason: ai.StopStop,
+				Content:    []*ai.Content{{Type: ai.KindText, Text: "answer"}},
+			}), nil
+		},
+		Provider: "anthropic",
+		Tools: tools.NewRegistry(fnTool{
+			name:   "echo",
+			schema: objectSchema(),
+			fn: func(context.Context, map[string]any) (string, bool) {
+				return "ok", false
+			},
+		}),
+		Opts: Options{Config: config.Config{Model: "x"}},
+	}
+	wireQueues(e)
+	var out bytes.Buffer
+	if err := e.PrintText(context.Background(), &out, nil, "hi", nil); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("provider calls = %d, want 2", calls)
+	}
+	if out.String() != "answer\n" {
+		t.Fatalf("stdout=%q", out.String())
+	}
+}
+
+func TestPrintTextErrorHidesPartialText(t *testing.T) {
+	e := &Engine{
+		Stream: func(ctx context.Context, _ ai.Context, _ ai.Options) (*ai.EventStream, error) {
+			return ai.EmitMessage(ctx, &ai.AssistantMessage{
+				Role:         ai.RoleAssistant,
+				StopReason:   ai.StopError,
+				ErrorMessage: "  boom  ",
+				Content:      []*ai.Content{{Type: ai.KindText, Text: "partial"}},
+			}), nil
+		},
+		Provider: "anthropic",
+		Tools:    tools.NewRegistry(),
+		Opts:     Options{Config: config.Config{Model: "x"}},
+	}
+	wireQueues(e)
+	var out bytes.Buffer
+	err := e.PrintText(context.Background(), &out, nil, "hi", nil)
+	if err == nil || err.Error() != "  boom  " {
+		t.Fatalf("err=%v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("stdout=%q", out.String())
+	}
+}
+
+func TestPrintTextEmptyErrorRequest(t *testing.T) {
+	e := &Engine{
+		Stream:   printErrorReply(""),
+		Provider: "anthropic",
+		Tools:    tools.NewRegistry(),
+		Opts:     Options{Config: config.Config{Model: "x"}},
+	}
+	wireQueues(e)
+	var out bytes.Buffer
+	err := e.PrintText(context.Background(), &out, nil, "hi", nil)
+	if err == nil || err.Error() != "Request error" {
+		t.Fatalf("err=%v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("stdout=%q", out.String())
+	}
+}
+
+func TestPrintTextLengthWritesBlocks(t *testing.T) {
+	e := &Engine{
+		Stream: func(ctx context.Context, _ ai.Context, _ ai.Options) (*ai.EventStream, error) {
+			return ai.EmitMessage(ctx, &ai.AssistantMessage{
+				Role:       ai.RoleAssistant,
+				StopReason: ai.StopLength,
+				Content: []*ai.Content{
+					{Type: ai.KindThinking, Thinking: "secret"},
+					{Type: ai.KindText, Text: "partial"},
+				},
+			}), nil
+		},
+		Provider: "anthropic",
+		Tools:    tools.NewRegistry(),
+		Opts:     Options{Config: config.Config{Model: "x"}},
+	}
+	wireQueues(e)
+	var out bytes.Buffer
+	err := e.PrintText(context.Background(), &out, nil, "hi", nil)
+	if !errors.Is(err, ErrOutputLimit) {
+		t.Fatalf("err=%v", err)
+	}
+	if out.String() != "partial\n" {
+		t.Fatalf("stdout=%q", out.String())
+	}
+}
+
+func TestRunPrintPromptsFormatOnlyTheLast(t *testing.T) {
+	var calls int32
+	e := &Engine{
+		Stream: func(ctx context.Context, _ ai.Context, _ ai.Options) (*ai.EventStream, error) {
+			n := atomic.AddInt32(&calls, 1)
+			if n == 1 {
+				return ai.EmitMessage(ctx, &ai.AssistantMessage{
+					Role:         ai.RoleAssistant,
+					StopReason:   ai.StopError,
+					ErrorMessage: "first failed",
+					Content:      []*ai.Content{{Type: ai.KindText, Text: "nope"}},
+				}), nil
+			}
+			return ai.EmitMessage(ctx, &ai.AssistantMessage{
+				Role:       ai.RoleAssistant,
+				StopReason: ai.StopStop,
+				Content:    []*ai.Content{{Type: ai.KindText, Text: "second"}},
+			}), nil
+		},
+		Provider: "anthropic",
+		Tools:    tools.NewRegistry(),
+		Opts:     Options{Config: config.Config{Model: "x"}},
+	}
+	wireQueues(e)
+	first := e.RunPrintPrompt(context.Background(), nil, "a", nil)
+	second := e.RunPrintPrompt(context.Background(), nil, "b", nil)
+	if calls != 2 {
+		t.Fatalf("provider calls = %d, want 2", calls)
+	}
+	var hidden bytes.Buffer
+	if err := WritePrintText(&hidden, first); err == nil || err.Error() != "first failed" {
+		t.Fatalf("first err=%v", err)
+	}
+	if hidden.Len() != 0 {
+		t.Fatalf("first stdout=%q", hidden.String())
+	}
+	var out bytes.Buffer
+	if err := WritePrintText(&out, second); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "second\n" {
+		t.Fatalf("stdout=%q", out.String())
+	}
+}
+
+func TestWritePrintTextIgnoresNonAssistantTail(t *testing.T) {
+	last := []agent.Msg{
+		{Role: agent.RoleAssistant, Assistant: &ai.AssistantMessage{
+			Role:         ai.RoleAssistant,
+			StopReason:   ai.StopError,
+			ErrorMessage: "earlier",
+			Content:      []*ai.Content{{Type: ai.KindText, Text: "hidden"}},
+		}},
+		{Role: agent.RoleToolResult, Text: "tool output", ToolName: "echo"},
+	}
+	var out bytes.Buffer
+	if err := WritePrintText(&out, last); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("stdout=%q", out.String())
+	}
+}
+
+func TestWritePrintTextSkipsToolCallBlocks(t *testing.T) {
+	last := []agent.Msg{{
+		Role: agent.RoleAssistant,
+		Assistant: &ai.AssistantMessage{
+			Role:       ai.RoleAssistant,
+			StopReason: ai.StopStop,
+			Content: []*ai.Content{
+				{Type: ai.KindThinking, Thinking: "secret"},
+				{Type: ai.KindToolCall, ToolID: "c1", ToolName: "echo"},
+				{Type: ai.KindText, Text: "only"},
+			},
+		},
+	}}
+	var out bytes.Buffer
+	if err := WritePrintText(&out, last); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "only\n" {
+		t.Fatalf("stdout=%q", out.String())
+	}
+}
+
+func TestWritePrintTextEmptyAbort(t *testing.T) {
+	last := []agent.Msg{{
+		Role: agent.RoleAssistant,
+		Assistant: &ai.AssistantMessage{
+			Role:         ai.RoleAssistant,
+			StopReason:   ai.StopAborted,
+			ErrorMessage: "",
+			Content:      []*ai.Content{{Type: ai.KindText, Text: "partial"}},
+		},
+	}}
+	var out bytes.Buffer
+	err := WritePrintText(&out, last)
+	if err == nil || err.Error() != "Request aborted" {
+		t.Fatalf("err=%v", err)
+	}
+	if out.Len() != 0 {
 		t.Fatalf("stdout=%q", out.String())
 	}
 }
