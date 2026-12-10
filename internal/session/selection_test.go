@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -122,7 +123,7 @@ func TestLoadVersion1WithoutSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if header.Version != 1 || len(entries) != 1 || len(skips) != 0 {
+	if header.Version != CurrentVersion || len(entries) != 1 || len(skips) != 0 {
 		t.Fatalf("header=%+v entries=%d skips=%d", header, len(entries), len(skips))
 	}
 	if _, _, ok := BranchSelection(entries, nil); ok {
@@ -132,8 +133,20 @@ func TestLoadVersion1WithoutSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opened.Header().Version != 1 {
+	if opened.Header().Version != CurrentVersion {
 		t.Fatalf("opened version = %d", opened.Header().Version)
+	}
+	disk, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, _, _ := bytes.Cut(disk, []byte("\n"))
+	var stored Header
+	if err := json.Unmarshal(line, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Version != CurrentVersion {
+		t.Fatalf("disk version = %d", stored.Version)
 	}
 }
 

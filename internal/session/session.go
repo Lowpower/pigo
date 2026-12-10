@@ -401,6 +401,10 @@ const maxEntryLineBytes = 64 << 20
 // Load reads a session file into its header and entries. A damaged header fails
 // the load. Later lines that are not valid JSON, or that exceed maxEntryLineBytes,
 // are returned in skips and do not fail the load.
+//
+// A missing version is treated as 1. A version below CurrentVersion is migrated
+// and the file is replaced atomically. Skipped lines are not written back.
+// CurrentVersion and newer files are left unchanged.
 func Load(path string) (Header, []Entry, []Skip, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -411,7 +415,9 @@ func Load(path string) (Header, []Entry, []Skip, error) {
 
 	r := bufio.NewReaderSize(f, 64*1024)
 	var header Header
+	var headerLine string
 	var entries []Entry
+	var entryLines []string
 	var skips []Skip
 	haveHeader := false
 	for lineNo := 1; ; lineNo++ {
@@ -441,6 +447,7 @@ func Load(path string) (Header, []Entry, []Skip, error) {
 			if err := json.Unmarshal([]byte(trimmed), &header); err != nil {
 				return Header{}, nil, nil, err
 			}
+			headerLine = trimmed
 			haveHeader = true
 			continue
 		}
@@ -450,6 +457,32 @@ func Load(path string) (Header, []Entry, []Skip, error) {
 			continue
 		}
 		entries = append(entries, e)
+		entryLines = append(entryLines, trimmed)
+	}
+	if !haveHeader {
+		return header, entries, skips, nil
+	}
+	version := header.Version
+	if version == 0 {
+		version = 1
+	}
+	if version >= CurrentVersion {
+		return header, entries, skips, nil
+	}
+	// Finish the read before replacing the file.
+	if err := f.Close(); err != nil {
+		return Header{}, nil, nil, err
+	}
+	migrated, err := migrateSessionLines(version, headerLine, entryLines)
+	if err != nil {
+		return Header{}, nil, nil, err
+	}
+	if err := rewriteSessionLines(path, migrated); err != nil {
+		return Header{}, nil, nil, err
+	}
+	header, entries, err = decodeSession(migrated[0], migrated[1:])
+	if err != nil {
+		return Header{}, nil, nil, err
 	}
 	return header, entries, skips, nil
 }

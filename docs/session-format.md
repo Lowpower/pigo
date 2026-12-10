@@ -36,6 +36,9 @@ Common fields: `type`, `id`, `parentId` (null on the first entry), `timestamp`.
 
 Entries are buffered until the first user message, then flushed and
 appended. Do not rewrite historical lines in place; fork instead.
+Loading a version 1 or 2 file is the exception: a missing version counts
+as 1, the whole file is migrated to version 3, and it is replaced
+atomically. Version 3 and newer are not rewritten.
 
 `customType: pigo.bug-report` records a local `/bug` zip. `data` has `id`,
 `createdAt`, `hint`, `sessionIncluded`, `summaryIncluded`, `delivery` (`zip`),
