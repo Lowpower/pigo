@@ -185,6 +185,7 @@ type Model struct {
 	tree          treeOverlay
 	fork          forkOverlay
 	trustPick     listPicker
+	bug           bugFlow
 	missingCwd    missingCwdPrompt
 	settings      settingsPicker
 	llama         llamaOverlay
@@ -629,6 +630,8 @@ func (m Model) Update(msg tea.Msg) (out tea.Model, nextCmd tea.Cmd) {
 				return m.handleTrustKey(msg)
 			case overlayMissingCwd:
 				return m.handleMissingCwdKey(msg)
+			case overlayBug:
+				return m.handleBugKey(msg)
 			default:
 				return m.handleTreeKey(msg)
 			}
@@ -1884,6 +1887,9 @@ func (m Model) screenView() string {
 	}
 	if m.overlay == overlayTrust {
 		return m.present(m.trustPick.view())
+	}
+	if m.overlay == overlayBug {
+		return m.present(m.bugView())
 	}
 	if m.overlay == overlayMissingCwd {
 		return m.present(m.missingCwdView())

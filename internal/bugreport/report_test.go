@@ -19,17 +19,15 @@ func TestParseArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Transcript || got.Summary || got.Hint != "editor froze after save" {
+	if got.Transcript || got.Summary || got.Hint != "editor froze --transcript after save" {
 		t.Fatalf("%+v", got)
 	}
-	if _, err := ParseArgs("--transcript --summary boom"); err == nil {
-		t.Fatal("both flags should fail")
+	got, err = ParseArgs("  editor froze  ")
+	if err != nil || got.Hint != "editor froze" || got.Transcript || got.Summary {
+		t.Fatalf("%+v %v", got, err)
 	}
-	if _, err := ParseArgs("--nope"); err == nil {
-		t.Fatal("unknown flag should fail")
-	}
-	got, err = ParseArgs("-- --transcript stays text")
-	if err != nil || got.Transcript || got.Hint != "--transcript stays text" {
+	got, err = ParseArgs("--transcript --summary boom")
+	if err != nil || got.Hint != "--transcript --summary boom" || got.Transcript || got.Summary {
 		t.Fatalf("%+v %v", got, err)
 	}
 }

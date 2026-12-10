@@ -100,16 +100,18 @@ Prefix a line with `!` to run bash without going through the model.
 `/share` uploads via Radius when authenticated, otherwise a private GitHub gist,
 unless `sessionShareDestination` is `gist` or `radius` (`PIGO_SHARE_VIEWER_URL`).
 
-`/bug [description]` writes `pigo-bug-report-<id>.zip` in the working directory
-and prints that path plus a GitHub new-issue URL. The form's title is the
-description's first line, or `pigo bug report <id>`. The body names the zip
-file and asks you to attach it; it does not include the local directory.
-The zip contains the environment, model, loaded extensions, redacted
-settings, and assistant error diagnostics. `--transcript` adds the current
-session branch. `--summary` asks the current model for a summary instead.
-The two flags cannot be combined. Crashes are stored in
-`~/.pigo/agent/crashes.json` and attached to the next report. You submit the
-issue yourself and attach the zip.
+`/bug [description]` asks what went wrong, whether to include the session
+transcript, and, when the transcript is left out, whether to attach a summary
+written by the current model. That summary sends the transcript to the current
+provider with your credentials; only the summary is attached. You can cancel
+at any step. The report is written as `pigo-bug-report-<id>.zip` in the
+working directory and is not uploaded. pigo prints that path plus a GitHub
+new-issue URL. The form's title is the description's first line, or
+`pigo bug report <id>`. The body names the zip file and asks you to attach it;
+it does not include the local directory. The zip contains the environment,
+model, loaded extensions, redacted settings, and assistant error diagnostics.
+Crashes are stored in `~/.pigo/agent/crashes.json` and attached to the next
+report. You submit the issue yourself and attach the zip.
 
 ## Context files
 
