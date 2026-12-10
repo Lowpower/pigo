@@ -4,11 +4,8 @@
 pigo --mode rpc
 ```
 
-JSONL on stdin/stdout. The first stdout line is:
-
-```json
-{"type":"ready","provider":"anthropic","model":"claude-sonnet-4"}
-```
+JSONL on stdin/stdout. Startup writes nothing. Stdout carries command
+responses and events only.
 
 Each request has a `type` (the command). Optional `id` is echoed on the
 response:
@@ -51,5 +48,17 @@ A successful `steer` or `follow_up` returns `data.disposition` of `queued` or
 Agent JSON events (same shapes as [json.md](json.md), including queue,
 compaction, and retry types) are mixed onto stdout during a run. Extension UI
 uses `extension_ui_request` / `extension_ui_response`.
+
+`notify` and `setStatus` are fire-and-forget. Each line has an `id`. Clients
+do not answer them.
+
+```json
+{"type":"extension_ui_request","id":"…","method":"notify","message":"saved","notifyType":"info"}
+{"type":"extension_ui_request","id":"…","method":"setStatus","statusKey":"git","statusText":"main"}
+```
+
+An empty `statusText` clears that status key. Dialog methods (`select`,
+`confirm`, `input`, `editor`) still wait for `extension_ui_response` with the
+same `id`.
 
 For a long-lived Unix socket instead of stdin/stdout, see [server.md](server.md).

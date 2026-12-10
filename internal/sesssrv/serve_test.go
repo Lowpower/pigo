@@ -42,7 +42,7 @@ func TestUnixJSONLRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	dec := json.NewDecoder(&out)
-	var sawReady, sawAgent bool
+	var sawAgent bool
 	for {
 		var ev map[string]any
 		if err := dec.Decode(&ev); err != nil {
@@ -50,13 +50,10 @@ func TestUnixJSONLRoundTrip(t *testing.T) {
 		}
 		switch ev["type"] {
 		case "ready":
-			sawReady = true
+			t.Fatalf("unexpected ready: %s", out.String())
 		case "message_update", "agent_end", "text_delta", "message_end":
 			sawAgent = true
 		}
-	}
-	if !sawReady {
-		t.Fatalf("missing ready: %s", out.String())
 	}
 	if !sawAgent {
 		t.Fatalf("missing agent events: %s", out.String())

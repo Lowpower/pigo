@@ -56,10 +56,22 @@ func (e *Engine) ServeRPC(ctx context.Context, in io.Reader, out io.Writer) erro
 			return e.RequestExtensionUI(method, args, timeout)
 		})
 		h.SetNotify(func(level, text string) {
-			emit(map[string]any{"type": "extension_ui_request", "method": "notify", "level": level, "text": text})
+			emit(map[string]any{
+				"type":       "extension_ui_request",
+				"id":         rpcUIID(),
+				"method":     "notify",
+				"message":    text,
+				"notifyType": level,
+			})
 		})
 		h.SetStatus(func(key, text string) {
-			emit(map[string]any{"type": "extension_ui_request", "method": "setStatus", "key": key, "text": text})
+			emit(map[string]any{
+				"type":       "extension_ui_request",
+				"id":         rpcUIID(),
+				"method":     "setStatus",
+				"statusKey":  key,
+				"statusText": text,
+			})
 		})
 	}
 	e.SetKick(func(user string, images []ai.ImageContent) {
@@ -96,7 +108,6 @@ func (e *Engine) ServeRPC(ctx context.Context, in io.Reader, out io.Writer) erro
 	}()
 	e.onSessionEvent = emit
 	defer func() { e.onSessionEvent = nil }()
-	emit(map[string]any{"type": "ready", "provider": e.Provider, "model": e.Opts.Config.ResolvedModel()})
 
 	reply := func(id any, command string, success bool, data any, errStr string) {
 		payload := map[string]any{"type": "response", "command": command, "success": success}

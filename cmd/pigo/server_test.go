@@ -58,17 +58,20 @@ func TestServerClientGetState(t *testing.T) {
 	}
 	cancel()
 	dec := json.NewDecoder(&out)
-	var sawReady bool
+	var sawState bool
 	for {
 		var ev map[string]any
 		if err := dec.Decode(&ev); err != nil {
 			break
 		}
 		if ev["type"] == "ready" {
-			sawReady = true
+			t.Fatalf("client output included ready: %s", out.String())
+		}
+		if ev["type"] == "response" && ev["command"] == "get_state" && ev["success"] == true {
+			sawState = true
 		}
 	}
-	if !sawReady {
-		t.Fatalf("client output missing ready: %s", out.String())
+	if !sawState {
+		t.Fatalf("client output missing get_state: %s", out.String())
 	}
 }
