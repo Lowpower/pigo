@@ -129,7 +129,7 @@ Environment:
 	}
 
 	cmd.Flags().BoolVarP(&f.print, "print", "p", false, "run non-interactively")
-	cmd.Flags().StringVar(&f.mode, "mode", "", "output mode: text|json|rpc (default: interactive TTY, else text)")
+	cmd.Flags().StringVar(&f.mode, "mode", "", "output mode: text|json|rpc (json and rpc stick; text follows the TTY)")
 	cmd.Flags().StringVar(&f.prompt, "prompt", "", "prompt text (alias of positional args)")
 	cmd.Flags().StringVar(&f.configDir, "config-dir", "", "agent dir (default ~/.pigo/agent; env PIGO_CODING_AGENT_DIR)")
 	cmd.Flags().BoolVarP(&f.continueSession, "continue", "c", false, "continue the most recent session in this directory")
@@ -311,16 +311,9 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 		promptImages = images
 	}
 
-	mode := f.mode
-	if mode == "" {
-		if f.print || !isTTY() {
-			mode = "text"
-		} else {
-			mode = "interactive"
-		}
-	}
-	if mode == "interactive" && (f.print || f.prompt != "" || len(msgs) > 0 || len(files) > 0) {
-		mode = "text"
+	mode, err := resolveAppMode(f.mode, f.print, isTTY(), config.StdoutIsTTY())
+	if err != nil {
+		return err
 	}
 
 	pick, err := selectStartupSession(cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), f, cwd, agentDir, sessionDir, mode)
@@ -337,14 +330,9 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 	stdinContent := ""
 	if mode != "rpc" {
 		stdinContent = readPipedStdin()
-		if stdinContent != "" && mode == "interactive" {
-			mode = "text"
-		}
+		mode = notePipedStdin(mode, stdinContent)
 	}
 	prompt, restMsgs := buildInitialMessage(stdinContent, fileText, msgs)
-	if f.mode == "" && mode == "interactive" && (prompt != "" || len(promptImages) > 0) {
-		mode = "text"
-	}
 
 	systemPrompt := resolvePromptInput(f.systemPrompt)
 	appendSystem := make([]string, 0, len(f.appendSystem))
@@ -454,15 +442,11 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 	history := eng.History()
 	switch mode {
 	case "interactive":
-		if prompt != "" || len(promptImages) > 0 {
-			if err := eng.PrintText(ctx, out, history, prompt, promptImages); err != nil && !errors.Is(err, runtime.ErrOutputLimit) {
-				return err
-			}
-		}
+		startup := interactiveStartup(prompt, restMsgs, promptImages)
 		if tui.ShouldOpenResumePicker(mode, f.resume, f.sessionID, f.sessionPath, f.fork, f.noSession) {
-			return tui.RunEngineResumePicker(cfg, eng)
+			return tui.RunEngineResumePicker(cfg, eng, startup)
 		}
-		return tui.RunEngine(cfg, eng)
+		return tui.RunEngine(cfg, eng, startup)
 	case "text", "print":
 		prompts := printPrompts(prompt, restMsgs, len(promptImages) > 0)
 		if len(prompts) == 0 {
@@ -496,7 +480,7 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 	case "rpc":
 		return eng.ServeRPC(ctx, cmd.InOrStdin(), out)
 	default:
-		return fmt.Errorf("unknown --mode %q (want: interactive|text|json|rpc)", mode)
+		return fmt.Errorf("unknown --mode %q (want: text|json|rpc)", mode)
 	}
 }
 
@@ -579,6 +563,36 @@ func authProviderFromFlags(cmd *cobra.Command) (string, error) {
 		return "", fmt.Errorf("credential printing requires --provider <provider> or --model <model>")
 	}
 	return provider, nil
+}
+
+// resolveAppMode matches pi v1.3.0. rpc and json stay as set. text and an
+// empty mode are interactive only when stdin and stdout are both terminals
+// and --print was not passed.
+func resolveAppMode(mode string, printFlag, stdinTTY, stdoutTTY bool) (string, error) {
+	switch mode {
+	case "", "text", "json", "rpc":
+	default:
+		return "", fmt.Errorf("unknown --mode %q (want: text|json|rpc)", mode)
+	}
+	if mode == "rpc" {
+		return "rpc", nil
+	}
+	if mode == "json" {
+		return "json", nil
+	}
+	if printFlag || !stdinTTY || !stdoutTTY {
+		return "text", nil
+	}
+	return "interactive", nil
+}
+
+// notePipedStdin forces print when interactive mode still sees piped stdin.
+// Non-TTY stdin already resolved to text; this covers the same order as pi.
+func notePipedStdin(mode, content string) string {
+	if content != "" && mode == "interactive" {
+		return "text"
+	}
+	return mode
 }
 
 func isTTY() bool {

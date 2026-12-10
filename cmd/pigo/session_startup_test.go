@@ -219,7 +219,7 @@ func TestRunRootSessionOutcomes(t *testing.T) {
 	var miss bytes.Buffer
 	missing.SetOut(&miss)
 	missing.SetErr(&miss)
-	missing.SetArgs([]string{"--config-dir", agent, "--session", "no-such-id", "--mode", "text", "--offline", "--no-extensions", "--no-mcp"})
+	missing.SetArgs([]string{"--config-dir", agent, "--session", "no-such-id", "--print", "--offline", "--no-extensions", "--no-mcp"})
 	err = missing.Execute()
 	if err == nil || !strings.Contains(err.Error(), "No session found matching 'no-such-id'") {
 		t.Fatalf("missing = %v\n%s", err, miss.String())
@@ -229,7 +229,7 @@ func TestRunRootSessionOutcomes(t *testing.T) {
 	var out bytes.Buffer
 	opened.SetOut(&out)
 	opened.SetErr(&out)
-	opened.SetArgs([]string{"--config-dir", agent, "--session", src.File(), "--mode", "text", "--offline", "--no-extensions", "--no-mcp"})
+	opened.SetArgs([]string{"--config-dir", agent, "--session", src.File(), "--print", "--offline", "--no-extensions", "--no-mcp"})
 	if err := opened.Execute(); err != nil {
 		t.Fatal(err)
 	}
