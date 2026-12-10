@@ -78,6 +78,29 @@ A later call, `tool_search`, or a tool whose `reachesTools` names one of them
 waits for that server. Connecting does not list resources. pigo only records
 whether the server says it has resources.
 
+`list_mcp_resources`, `list_mcp_resource_templates`, and `read_mcp_resource`
+are registered after an enabled, non-hidden server with resources is connected,
+and removed when none remain. Their exposure is the widest of those servers:
+`direct`, then `model-only`, then `codemode`, then `deferred`. A server
+exposure of `codemode` registers the tools as `deferred`, so the model reaches
+them through `tool_search` and a codemode script can call them directly.
+`toolExposure` does not change these three tools. `--no-mcp` does not register
+them. A plain `--tools` list keeps them only when their names are in the list.
+
+`list_mcp_resources` and `list_mcp_resource_templates` take optional `server`
+and `cursor`. With `server`, one page is returned and `cursor` continues it.
+Without `server`, every page of every server with resources is returned, sorted
+by server name. `cursor` without `server` is an error. A named server with no
+resources is an error that lists the servers that have resources.
+`read_mcp_resource` requires `server` and `uri`.
+
+Listings are JSON. `ui://` resources, media types with `profile=mcp-app`,
+`_meta`, and icons are omitted. Text and images are returned
+to the model. Other binary content is written to a `0600` temporary file and
+the result names that path. Model-facing text longer than 20KB keeps its start
+and end, and the full text is in another `0600` file. A codemode script
+receives the uncut JSON object. A plain-text failure rejects the script call.
+
 ## System prompt
 
 Enabled servers are listed in the `mcp_servers` section, one per line: the

@@ -244,7 +244,7 @@ func (r *runner) callTool(ctx context.Context, body map[string]any) (string, err
 		return "", fmt.Errorf("tool executor is not configured")
 	}
 	val, isErr := r.env.Exec(ctx, tool.Name, args)
-	if isErr && tool.OutputSchema == nil {
+	if isErr && (tool.OutputSchema == nil || (resourceToolRejectsPlainError(tool.Name) && !jsonValue(val))) {
 		if val == "" {
 			val = "tool failed"
 		}
@@ -254,6 +254,17 @@ func (r *runner) callTool(ctx context.Context, body map[string]any) (string, err
 		return val, nil
 	}
 	return okJSON(val)
+}
+
+// resourceToolRejectsPlainError keeps list/read failures as rejected promises.
+// Other schema tools still resolve a non-JSON failure string.
+func resourceToolRejectsPlainError(name string) bool {
+	switch name {
+	case "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource":
+		return true
+	default:
+		return false
+	}
 }
 
 // jsonValue reports whether s is a JSON object or array. Schema tools resolve
