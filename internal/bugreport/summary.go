@@ -32,7 +32,7 @@ Tool calls involved, files touched, model behavior, anything else that helps a d
 
 Do not include file contents, secrets, or credentials from the transcript; refer to files by path only. Keep the report factual and concise.`
 
-// SummarySystemPrompt is the system prompt for /bug --summary.
+// SummarySystemPrompt is the system prompt for a /bug summary.
 func SummarySystemPrompt() string { return summarySystemPrompt }
 
 // SelectMessages keeps the newest messages that fit in tokenBudget.
