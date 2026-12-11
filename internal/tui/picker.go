@@ -49,6 +49,15 @@ func (p *listPicker) applyFilter() {
 	}
 }
 
+func (p *listPicker) selectID(id string) {
+	for i, it := range p.filtered {
+		if it.ID == id {
+			p.selected = i
+			return
+		}
+	}
+}
+
 func (p *listPicker) current() (pickerItem, bool) {
 	if p.selected < 0 || p.selected >= len(p.filtered) {
 		return pickerItem{}, false

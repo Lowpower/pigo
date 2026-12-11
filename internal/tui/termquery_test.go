@@ -157,3 +157,26 @@ func TestColorQueryStop(t *testing.T) {
 		t.Fatal("no background and no scheme should keep waiting")
 	}
 }
+
+func TestThemeNeedsQuery(t *testing.T) {
+	query, keep := themeNeedsQuery("light/dark", "dark")
+	if !query || !keep {
+		t.Fatalf("pair query=%v keep=%v", query, keep)
+	}
+	query, keep = themeNeedsQuery("system", "dark")
+	if !query || keep {
+		t.Fatalf("system query=%v keep=%v", query, keep)
+	}
+	query, keep = themeNeedsQuery("", "system")
+	if !query || keep {
+		t.Fatalf("empty query=%v keep=%v", query, keep)
+	}
+	query, keep = themeNeedsQuery("dark", "system")
+	if query || keep {
+		t.Fatalf("named query=%v keep=%v", query, keep)
+	}
+	query, keep = themeNeedsQuery("a/b/c", "system")
+	if query || keep {
+		t.Fatalf("invalid query=%v keep=%v", query, keep)
+	}
+}

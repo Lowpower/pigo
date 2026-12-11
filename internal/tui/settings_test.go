@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/Lowpower/pigo/internal/config"
+	"github.com/Lowpower/pigo/internal/theme"
 )
 
 func TestSlashSettingsOpensMenu(t *testing.T) {
@@ -243,5 +244,150 @@ func TestSettingsCyclesScrollbarAndAnthropicWarning(t *testing.T) {
 	}
 	if loaded.AnthropicExtraUsageWarning() {
 		t.Fatal("saved warning should be false")
+	}
+}
+
+func openThemeMenu(t *testing.T, m Model) Model {
+	t.Helper()
+	m = submit(m, "/settings")
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("colour theme")})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	return m
+}
+
+func TestSettingsThemeSinglePersists(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", dir)
+	m := openThemeMenu(t, New(testCfg()))
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("light")})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.cfg.Theme != "light" || m.theme.Name != "light" || m.settings.themeMode != "" {
+		t.Fatalf("cfg=%s theme=%s mode=%s\n%s", m.cfg.Theme, m.theme.Name, m.settings.themeMode, m.View())
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"theme": "light"`) {
+		t.Fatalf("saved: %s", b)
+	}
+}
+
+func TestSettingsThemeSingleModeUsesActiveSide(t *testing.T) {
+	t.Setenv("COLORFGBG", "")
+	m := New(testCfg())
+	m.cfg.Theme = "light/dark"
+	m.termColorsOK = true
+	m.termColors = theme.SystemInput{AppearanceHint: "light"}
+	m.loadTheme(m.cfg.Theme)
+	m = openThemeMenu(t, m)
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("change mode")})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.cfg.Theme != "light/dark" {
+		t.Fatalf("single-mode saved early: %s", m.cfg.Theme)
+	}
+	view := m.View()
+	if !strings.Contains(view, "Select a theme") || !strings.Contains(view, "→ light") {
+		t.Fatalf("single list:\n%s", view)
+	}
+}
+
+func TestSettingsThemeMenuSetsPair(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", dir)
+	t.Setenv("COLORFGBG", "")
+	m := openThemeMenu(t, New(testCfg()))
+	if m.cfg.Theme != "default" {
+		t.Fatalf("opening the menu cycled theme to %s", m.cfg.Theme)
+	}
+	if !strings.Contains(m.View(), "automatic") {
+		t.Fatalf("theme menu:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("automatic")})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.View(), "Automatic Theme") || !strings.Contains(m.View(), "Light theme") {
+		t.Fatalf("automatic menu:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("light")})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("dark theme")})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("dark")})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("apply")})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.cfg.Theme != "light/dark" {
+		t.Fatalf("theme = %s\n%s", m.cfg.Theme, m.View())
+	}
+	if m.settings.themeMode != "" {
+		t.Fatalf("apply left the theme menu:\n%s", m.View())
+	}
+	if !strings.Contains(m.View(), "light/dark") {
+		t.Fatalf("settings should show the stored pair:\n%s", m.View())
+	}
+	if !strings.Contains(m.termOSC, "\x1b[?2031h") || !strings.Contains(m.termOSC, "\x1b]11;?") {
+		t.Fatalf("pair should keep appearance reports: %q", m.termOSC)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"theme": "light/dark"`) {
+		t.Fatalf("saved: %s", b)
+	}
+}
+
+func TestSettingsThemePreviewRestoresOnCancel(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", dir)
+	m := openThemeMenu(t, New(testCfg()))
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("light")})
+	if m.theme.Name != "light" || m.cfg.Theme != "default" {
+		t.Fatalf("preview theme=%s cfg=%s", m.theme.Name, m.cfg.Theme)
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if m.theme.Name != "default" || m.cfg.Theme != "default" {
+		t.Fatalf("after cancel theme=%s cfg=%s", m.theme.Name, m.cfg.Theme)
+	}
+	view := m.View()
+	if !strings.Contains(view, "→ Theme default") || strings.Contains(view, "Select a theme") || strings.Contains(view, "Automatic Theme") {
+		t.Fatalf("expected the settings list:\n%s", view)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "settings.json")); err == nil {
+		b, readErr := os.ReadFile(filepath.Join(dir, "settings.json"))
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if strings.Contains(string(b), `"theme": "light"`) {
+			t.Fatalf("preview was saved: %s", b)
+		}
+	}
+}
+
+func TestSettingsThemeSideCancelReturnsToAutomatic(t *testing.T) {
+	t.Setenv("COLORFGBG", "")
+	m := New(testCfg())
+	m.cfg.Theme = "light/dark"
+	m.loadTheme(m.cfg.Theme)
+	m = openThemeMenu(t, m)
+	if !strings.Contains(m.View(), "Automatic Theme") {
+		t.Fatalf("pair should open automatic mode:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("light")})
+	if m.theme.Name != "light" {
+		t.Fatalf("side preview = %s", m.theme.Name)
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if m.cfg.Theme != "light/dark" || m.theme.Name != "dark" {
+		t.Fatalf("cfg=%s theme=%s", m.cfg.Theme, m.theme.Name)
+	}
+	if !strings.Contains(m.View(), "Automatic Theme") {
+		t.Fatalf("esc should return to automatic mode:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if !strings.Contains(m.View(), "light/dark") || strings.Contains(m.View(), "Automatic Theme") {
+		t.Fatalf("settings list:\n%s", m.View())
 	}
 }

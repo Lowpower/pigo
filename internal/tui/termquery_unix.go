@@ -42,7 +42,7 @@ func readTerminalCellSize(in, out *os.File, timeout time.Duration) (int, int, bo
 	return 0, 0, false
 }
 
-func readTerminalColors(in, out *os.File, timeout time.Duration) theme.SystemInput {
+func readTerminalColors(in, out *os.File, timeout time.Duration, keepScheme bool) theme.SystemInput {
 	if in == nil || !term.IsTerminal(int(in.Fd())) {
 		return finishSystemInput(theme.SystemInput{})
 	}
@@ -53,7 +53,12 @@ func readTerminalColors(in, out *os.File, timeout time.Duration) theme.SystemInp
 	if _, err := w.Write([]byte(terminalColorQuery)); err != nil {
 		return finishSystemInput(theme.SystemInput{})
 	}
-	defer func() { _, _ = w.Write([]byte(terminalColorSchemeDisable)) }()
+	defer func() {
+		if keepScheme {
+			return
+		}
+		_, _ = w.Write([]byte(terminalColorSchemeDisable))
+	}()
 	if err := in.SetReadDeadline(time.Now().Add(timeout)); err != nil {
 		return finishSystemInput(theme.SystemInput{})
 	}

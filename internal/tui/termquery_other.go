@@ -13,7 +13,7 @@ func readTerminalCellSize(_, _ *os.File, _ time.Duration) (int, int, bool) {
 	return 0, 0, false
 }
 
-func readTerminalColors(_, _ *os.File, _ time.Duration) theme.SystemInput {
+func readTerminalColors(_, _ *os.File, _ time.Duration, _ bool) theme.SystemInput {
 	return finishSystemInput(theme.SystemInput{})
 }
 

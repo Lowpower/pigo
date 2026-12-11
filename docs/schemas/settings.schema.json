@@ -28,7 +28,7 @@
     },
     "theme": {
       "type": "string",
-      "description": "TUI theme name."
+      "description": "TUI theme name, or <light>/<dark> to follow the terminal appearance."
     },
     "thinking": {
       "type": "string",

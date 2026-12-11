@@ -17,8 +17,8 @@ type RGB struct {
 // SystemInput is what the terminal reported. A nil background selects the
 // ANSI-index fallback. Saturation nil means 1.
 // ReportedAppearance is the terminal light/dark report ("dark" or "light").
-// The theme uses AppearanceHint, not this field. Callers copy the report into
-// AppearanceHint only when Background is nil.
+// TerminalAppearance uses a reported background first, then AppearanceHint,
+// then ReportedAppearance, then COLORFGBG, then dark.
 type SystemInput struct {
 	Foreground         *RGB
 	Background         *RGB

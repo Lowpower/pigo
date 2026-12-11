@@ -23,8 +23,10 @@ terminal.
 - `--theme` files or directories
 - `settings.themes[]` / packages
 
-`--use-theme NAME` selects for this process. `--no-themes` skips discovery.
-`/theme` lists and switches.
+`--use-theme NAME` selects for this process. `NAME` may be `<light>/<dark>`
+to follow the terminal appearance for this process only. `--no-themes` skips
+discovery. `/theme` lists and switches. `/settings` Theme chooses one theme,
+or a light theme and a dark theme saved as `<light>/<dark>`.
 
 ## JSON
 
@@ -55,8 +57,15 @@ and `infoBg`.
 `appearance` is `"dark"` or `"light"`: the background the theme is designed for.
 When it is omitted, pigo detects it from the lightness of the theme's own
 foreground and background colours. Palette indexes 0–15 are ignored for that
-detection. Any other value is an error. A setting such as `light/dark` still
-selects the name after the slash.
+detection. Any other value is an error. A theme name cannot contain `/`.
+
+A setting or `--use-theme` value of `<light>/<dark>` is a theme pair. The name
+before the slash is used when the terminal is light, and the name after the
+slash when it is dark. The choice uses the same signals as `system`: the
+reported background and foreground, then the terminal's light/dark report,
+then `COLORFGBG`, then dark. While a pair is selected, pigo switches themes
+when the terminal reports an appearance change. More than one slash, or an
+empty side, is an error and the theme falls back to `default`.
 
 A colour is one of:
 

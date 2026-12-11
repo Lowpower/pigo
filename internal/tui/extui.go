@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -472,6 +473,10 @@ func (m *Model) applySetTheme(args map[string]any) map[string]any {
 	if name := strArg(args, "name"); name != "" {
 		m.loadTheme(name)
 		m.cfg.Theme = name
+		if seq, _ := m.prepareScheme(name, false); seq != "" {
+			_, _ = os.Stdout.Write([]byte(seq))
+		}
+		m.termOSC = ""
 		return map[string]any{"success": true, "name": m.theme.Name}
 	}
 	if colors, ok := args["colors"].(map[string]any); ok {

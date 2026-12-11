@@ -29,6 +29,7 @@ var terminalColorQuery = func() string {
 }()
 
 // terminalColorSchemeDisable turns mode 2031 notifications off after the startup query.
+// Theme pairs leave the mode enabled so a later report can switch themes.
 const terminalColorSchemeDisable = "\x1b[?2031l"
 
 var (
@@ -247,12 +248,20 @@ func mathRound(v float64) int {
 	return int(v + 0.5)
 }
 
-func systemThemeSelected(cfgName, loadedName string) bool {
+// themeNeedsQuery reports whether startup should ask the terminal for colors.
+// keepScheme is true for a theme pair: mode 2031 stays on after the query.
+func themeNeedsQuery(cfgName, loadedName string) (query, keepScheme bool) {
 	name := strings.TrimSpace(cfgName)
 	if name == "" {
-		name = loadedName
+		name = strings.TrimSpace(loadedName)
 	}
-	return strings.EqualFold(name, "system")
+	if _, _, pair, _ := theme.ParseThemePair(name); pair {
+		return true, true
+	}
+	if name == "" || strings.EqualFold(name, "system") {
+		return true, false
+	}
+	return false, false
 }
 
 func finishSystemInput(in theme.SystemInput) theme.SystemInput {

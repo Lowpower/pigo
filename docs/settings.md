@@ -19,7 +19,7 @@ are saved. Unknown keys are kept.
 | --- | --- |
 | `provider` / `defaultProvider` | Default provider id |
 | `model` / `defaultModel` | Default model id |
-| `theme` | TUI theme name |
+| `theme` | TUI theme name, or `<light>/<dark>` to follow the terminal appearance |
 | `thinking` / `defaultThinkingLevel` | `off` … `max` |
 | `thinkingDisplay` | Anthropic thinking text: `summarized` (default) or `omitted`. Any other value is ignored |
 | `thinkingBudgets` | Map of thinking level → token budget |

@@ -142,10 +142,73 @@ func TestExtraThemeStillLoadsWithNoDiscovery(t *testing.T) {
 	}
 }
 
-func TestSlashPairUsesDarkSide(t *testing.T) {
-	th := Load("light/dark", "", "")
-	if th.Name != "dark" {
-		t.Fatalf("name=%s", th.Name)
+func TestThemePairFollowsAppearance(t *testing.T) {
+	t.Setenv("COLORFGBG", "")
+	lightHint := LoadWith(LoadOptions{Name: "light/dark", Terminal: SystemInput{AppearanceHint: "light"}})
+	if lightHint.Name != "light" {
+		t.Fatalf("hint light = %s", lightHint.Name)
+	}
+	darkHint := LoadWith(LoadOptions{Name: " light / dark ", Terminal: SystemInput{AppearanceHint: "dark"}})
+	if darkHint.Name != "dark" {
+		t.Fatalf("hint dark = %s", darkHint.Name)
+	}
+	t.Setenv("COLORFGBG", "15;0")
+	report := LoadWith(LoadOptions{Name: "light/dark", Terminal: SystemInput{ReportedAppearance: "light"}})
+	if report.Name != "light" {
+		t.Fatalf("report beats COLORFGBG: %s", report.Name)
+	}
+	bg := RGB{R: 255, G: 255, B: 255}
+	fromBG := LoadWith(LoadOptions{
+		Name:     "light/dark",
+		Terminal: SystemInput{Background: &bg, AppearanceHint: "dark", ReportedAppearance: "dark"},
+	})
+	if fromBG.Name != "light" {
+		t.Fatalf("background beats hint and report: %s", fromBG.Name)
+	}
+	t.Setenv("COLORFGBG", "0;15")
+	fromEnv := Load("paper/ink", "", "")
+	if fromEnv.Name != "default" {
+		t.Fatalf("COLORFGBG light with unknown side = %s", fromEnv.Name)
+	}
+	known := Load("light/dark", "", "")
+	if known.Name != "light" {
+		t.Fatalf("COLORFGBG light = %s", known.Name)
+	}
+	t.Setenv("COLORFGBG", "")
+	fallback := Load("light/dark", "", "")
+	if fallback.Name != "dark" {
+		t.Fatalf("default appearance = %s", fallback.Name)
+	}
+	missing := LoadWith(LoadOptions{Name: "nope/dark", Terminal: SystemInput{AppearanceHint: "light"}})
+	if missing.Name != "default" {
+		t.Fatalf("unknown side = %s", missing.Name)
+	}
+	res := LoadWithResult(LoadOptions{Name: "nope/dark", Terminal: SystemInput{AppearanceHint: "light"}})
+	if len(res.Errors) != 0 {
+		t.Fatalf("unknown side should not be a setting error: %v", res.Errors)
+	}
+}
+
+func TestThemePairSystemSideUsesTerminal(t *testing.T) {
+	bg := RGB{R: 255, G: 255, B: 255}
+	th := LoadWith(LoadOptions{
+		Name:     "system/dark",
+		Terminal: SystemInput{Background: &bg, Foreground: &RGB{}},
+	})
+	if th.Name != "system" || th.Appearance != "light" || th.Accent != "#8268c4" {
+		t.Fatalf("%+v", th)
+	}
+}
+
+func TestInvalidThemeSettingFallsBack(t *testing.T) {
+	for _, name := range []string{"a/b/c", "light/", "/dark", "/", " / "} {
+		res := LoadWithResult(LoadOptions{Name: name})
+		if res.Theme.Name != "default" {
+			t.Fatalf("%q -> %s", name, res.Theme.Name)
+		}
+		if !strings.Contains(strings.Join(res.Errors, "\n"), "invalid theme setting") {
+			t.Fatalf("%q errors %v", name, res.Errors)
+		}
 	}
 }
 
@@ -155,9 +218,12 @@ func TestInvalidNameWithSlashDropped(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"name":"a/b","colors":{"accent":"#fff"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	th := LoadWith(LoadOptions{Name: "a/b", Extra: []string{path}})
-	if th.Name == "a/b" {
+	res := LoadWithResult(LoadOptions{Name: "a/b", Extra: []string{path}, NoDiscovery: true})
+	if res.Theme.Name == "a/b" {
 		t.Fatal("slash in theme name must be rejected")
+	}
+	if !strings.Contains(strings.Join(res.Errors, "\n"), `invalid name "a/b"`) {
+		t.Fatalf("errors %v", res.Errors)
 	}
 }
 

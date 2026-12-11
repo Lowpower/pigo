@@ -80,18 +80,22 @@ func LoadWith(opt LoadOptions) Theme {
 
 // LoadWithResult is LoadWith plus theme-file errors from that scan.
 // Startup and /reload both use it, including when the selected theme is a builtin.
+// A "<light>/<dark>" name follows TerminalAppearance. Any other slash is an
+// error and the theme falls back to default.
 func LoadWithResult(opt LoadOptions) LoadResult {
 	catalog, errs := collect(opt)
 	name := strings.TrimSpace(opt.Name)
-	if name == "" {
-		name = systemThemeName
-	}
-	if strings.Contains(name, "/") {
-		parts := strings.SplitN(name, "/", 2)
-		name = strings.TrimSpace(parts[1])
-		if name == "" {
-			name = "dark"
+	if light, dark, pair, invalid := ParseThemePair(name); invalid {
+		errs = append(errs, fmt.Sprintf("invalid theme setting %q", name))
+		name = "default"
+	} else if pair {
+		if TerminalAppearance(opt.Terminal) == "light" {
+			name = light
+		} else {
+			name = dark
 		}
+	} else if name == "" {
+		name = systemThemeName
 	}
 	res := LoadResult{Errors: errs}
 	if strings.EqualFold(name, systemThemeName) {
