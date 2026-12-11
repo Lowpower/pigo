@@ -113,6 +113,9 @@ model, loaded extensions, redacted settings, and assistant error diagnostics.
 Crashes are stored in `~/.pigo/agent/crashes.json` and attached to the next
 report. You submit the issue yourself and attach the zip.
 
+`/debug` overwrites `pigo-debug.log` in the agent directory with the rendered
+screen lines and the current conversation. Review the file before sharing it.
+
 ## Context files
 
 Unless `--no-context-files` is set, pigo appends one context file from the
