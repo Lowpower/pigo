@@ -1392,6 +1392,11 @@ func (m Model) handleSlash(cmd slash.Command) (tea.Model, tea.Cmd) {
 		return m.handleLlama(cmd.Rest)
 	case "image":
 		return m.startImageGen(cmd.Rest)
+	case "debug":
+		if cmd.Rest == "" {
+			return m.finishDebugLog()
+		}
+		fallthrough
 	default:
 		if m.engine != nil && m.engine.DispatchCommand(cmd.Name, cmd.Rest) {
 			return m, nil
