@@ -14,22 +14,30 @@ import (
 
 type settingsPicker struct {
 	listPicker
+	themeMode   string
+	themeOrigin string
+	themeLight  string
+	themeDark   string
+	themeSingle string
 }
 
 func (m Model) settingsActive() bool { return m.settings.active }
 
 func (m Model) openSettings() (tea.Model, tea.Cmd) {
-	m.settings = settingsPicker{listPicker: listPicker{
-		title:        "Settings",
-		hint:         "Enter cycle · Esc close",
-		detailPrefix: "",
-		active:       true,
-	}}
+	m.settings = settingsPicker{listPicker: listPicker{active: true}}
+	m.resetSettingsChrome()
+	m.refreshSettingsItems()
+	return m, nil
+}
+
+func (m *Model) resetSettingsChrome() {
+	m.settings.title = "Settings"
+	m.settings.hint = "Enter cycle · Esc close"
 	if dir := m.settingsDir(); dir != "" {
 		m.settings.hint += " · " + filepath.ToSlash(dir) + "/settings.json"
 	}
-	m.refreshSettingsItems()
-	return m, nil
+	m.settings.detailPrefix = ""
+	m.settings.query = ""
 }
 
 func (m Model) settingsDir() string {
@@ -62,7 +70,7 @@ func (m *Model) refreshSettingsItems() {
 		{"double-escape-action", "Double-escape action", "Action when pressing Escape twice with empty editor", m.cfg.DoubleEscape()},
 		{"tree-filter-mode", "Tree filter mode", "Default filter when opening /tree", m.cfg.TreeFilter()},
 		{"share-destination", "Session share destination", "Where to upload sessions with /share (auto prefers Radius when authenticated, otherwise GitHub Gist)", m.cfg.ShareDestination()},
-		{"theme", "Theme", "Colour theme", m.theme.Name},
+		{"theme", "Theme", "Colour theme", m.themeSettingLabel()},
 		{"thinking", "Thinking level", "Reasoning level for the current session", thinkingValue(m.cfg.Thinking)},
 		{"collapse-changelog", "Collapse changelog", "Show condensed changelog after updates", boolText(m.cfg.CollapsedChangelog())},
 		{"install-telemetry", "Install telemetry", "Send an anonymous version/update ping after changelog-detected updates", boolText(m.cfg.InstallTelemetryEnabled())},
@@ -238,10 +246,7 @@ func (m Model) settingCurrent(id string) string {
 	case "share-destination":
 		return m.cfg.ShareDestination()
 	case "theme":
-		if m.theme.Name != "" {
-			return m.theme.Name
-		}
-		return m.cfg.Theme
+		return m.themeSettingLabel()
 	case "thinking":
 		return thinkingValue(m.cfg.Thinking)
 	case "collapse-changelog":
@@ -317,6 +322,7 @@ func (m *Model) applySetting(id, value string) tea.Cmd {
 	case "theme":
 		patch(func(c *config.Config) { c.Theme = value })
 		m.loadTheme(value)
+		cmd = m.syncSchemeNotify(value)
 	case "thinking":
 		patch(func(c *config.Config) { c.Thinking = value })
 	case "collapse-changelog":
@@ -370,6 +376,9 @@ func (m *Model) persistSettings() {
 
 func (m Model) handleSettingsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	act := m.settings.handleKey(msg, m.keys)
+	if m.settings.themeMode != "" {
+		return m, m.themeMenuAction(act)
+	}
 	switch act {
 	case "cancel":
 		m.settings = settingsPicker{}
@@ -377,6 +386,10 @@ func (m Model) handleSettingsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "confirm":
 		it, ok := m.settings.current()
 		if !ok {
+			return m, nil
+		}
+		if it.ID == "theme" {
+			m.openThemeMenu()
 			return m, nil
 		}
 		next := nextChoice(m.settingCurrent(it.ID), m.settingChoices(it.ID))

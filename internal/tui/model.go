@@ -116,13 +116,17 @@ type startupPromptMsg struct{}
 // assistant response to screen live (plain text during the turn), then rendering
 // it as markdown via glamour once the turn ends.
 type Model struct {
-	cfg          config.Config
-	engine       *runtime.Engine
-	theme        theme.Theme
-	themeErrors  []string
-	termColors   theme.SystemInput
-	termColorsOK bool
-	editor       promptEditor
+	cfg                config.Config
+	engine             *runtime.Engine
+	theme              theme.Theme
+	themeErrors        []string
+	termColors         theme.SystemInput
+	termColorsOK       bool
+	schemeNotify       bool
+	appearanceWait     int
+	appearanceReported string
+	termOSC            string
+	editor             promptEditor
 
 	transcript  []entry
 	history     []ai.Message // raw user/assistant messages carried across turns
@@ -503,6 +507,7 @@ func withHardwareCursor(out tea.Model, wasOverlay bool, cmd tea.Cmd) tea.Cmd {
 
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (out tea.Model, nextCmd tea.Cmd) {
+	m.termOSC = ""
 	wasOverlay := m.overlayVisible()
 	m.statusSeq = ""
 	defer func() {
@@ -600,7 +605,14 @@ func (m Model) Update(msg tea.Msg) (out tea.Model, nextCmd tea.Cmd) {
 		next, cmd := m.handleMCPMsg(msg)
 		return next, cmd
 
+	case appearanceTimeoutMsg:
+		m.expireAppearanceQuery(msg)
+		return m, nil
+
 	case tea.KeyMsg:
+		if handled, cmd := m.handleTerminalReport(msg); handled {
+			return m, cmd
+		}
 		if isTermQueryLeak(msg) {
 			return m, nil
 		}
@@ -1153,15 +1165,18 @@ func (m Model) handleSlash(cmd slash.Command) (tea.Model, tea.Cmd) {
 		}
 		return note("provider = " + m.cfg.ResolvedProvider())
 	case "theme":
+		var follow tea.Cmd
 		if cmd.Rest != "" {
 			m.cfg.Theme = cmd.Rest
 			m.loadTheme(cmd.Rest)
+			follow = m.syncSchemeNotify(cmd.Rest)
 		}
 		msg := "theme = " + m.theme.Name
 		if len(m.themeErrors) > 0 {
 			msg += "\n" + strings.Join(m.themeErrors, "\n")
 		}
-		return note(msg)
+		noted, _ := note(msg)
+		return noted, follow
 	case "thinking":
 		if cmd.Rest != "" {
 			m.cfg.Thinking = cmd.Rest
@@ -1339,7 +1354,9 @@ func (m Model) handleSlash(cmd slash.Command) (tea.Model, tea.Cmd) {
 		if len(m.themeErrors) > 0 {
 			msg += "\n" + strings.Join(m.themeErrors, "\n")
 		}
-		return note(msg)
+		follow := m.syncSchemeNotify(m.cfg.Theme)
+		noted, _ := note(msg)
+		return noted, follow
 	case "copy":
 		text := lastAssistant(m.history)
 		if text == "" {
@@ -2242,9 +2259,10 @@ func runEngine(cfg config.Config, eng *runtime.Engine, openResume bool, startup 
 	}()
 	m := New(cfg)
 	m.engine = eng
-	if systemThemeSelected(cfg.Theme, m.theme.Name) {
-		m.termColors = readTerminalColors(os.Stdin, os.Stdout, terminalColorQueryTimeout)
+	if query, keep := themeNeedsQuery(cfg.Theme, m.theme.Name); query {
+		m.termColors = readTerminalColors(os.Stdin, os.Stdout, terminalColorQueryTimeout, keep)
 		m.termColorsOK = true
+		m.schemeNotify = keep
 		m.loadTheme(cfg.Theme)
 	}
 	if m.imgProto == protoKitty && m.cfg.ShowImages() {
