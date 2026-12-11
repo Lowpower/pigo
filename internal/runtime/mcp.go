@@ -232,6 +232,7 @@ func (e *Engine) installMCPTools() {
 	e.mcpMu.Unlock()
 	e.Tools.Drop(drop)
 	e.adoptMCPTools(specs, prev)
+	e.installResourceTools()
 }
 
 // adoptMCPTools applies the --tools rule once a server has registered tools.

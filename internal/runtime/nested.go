@@ -11,6 +11,7 @@ import (
 	"github.com/Lowpower/pigo/internal/agent"
 	"github.com/Lowpower/pigo/internal/ai"
 	"github.com/Lowpower/pigo/internal/ext"
+	"github.com/Lowpower/pigo/internal/mcp"
 	"github.com/Lowpower/pigo/internal/tools"
 )
 
@@ -340,7 +341,7 @@ func (e *Engine) runLoose(ctx context.Context, name string, args map[string]any)
 }
 
 func scriptToolText(name string, out nestedOutcome) (string, bool) {
-	if !out.rewritten && (name == "bash" || name == "powershell") && len(out.structured) > 0 {
+	if !out.rewritten && len(out.structured) > 0 && (name == "bash" || name == "powershell" || mcp.IsResourceTool(name)) {
 		return string(out.structured), out.isError
 	}
 	return out.content, out.isError

@@ -163,6 +163,21 @@ func TestScriptSchemaFailureResolves(t *testing.T) {
 	}
 }
 
+func TestResourceToolPlainErrorRejects(t *testing.T) {
+	_, err := Run(context.Background(), `await tools.read_mcp_resource({server:"missing", uri:"file:///x"})`, Env{
+		Tools: []Tool{{
+			Name:         "read_mcp_resource",
+			OutputSchema: map[string]any{"type": "object"},
+		}},
+		Exec: func(context.Context, string, map[string]any) (string, bool) {
+			return `MCP server "missing" has no resources`, true
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "has no resources") {
+		t.Fatalf("err %v", err)
+	}
+}
+
 func TestScriptPlainFailureRejects(t *testing.T) {
 	_, err := Run(context.Background(), `await tools.bash({})`, Env{
 		Tools: []Tool{{Name: "bash"}},
