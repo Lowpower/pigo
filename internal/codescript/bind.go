@@ -8,9 +8,11 @@ import (
 )
 
 // Tool is one call the script may make. Exposure uses the ext package values.
+// Guidelines are the tool's prompt rules. ALL_TOOLS appends them to Description.
 type Tool struct {
 	Name         string
 	Description  string
+	Guidelines   []string
 	Schema       map[string]any
 	OutputSchema map[string]any
 	Exposure     string

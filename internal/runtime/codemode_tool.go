@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/Lowpower/pigo/internal/ai"
-	"github.com/Lowpower/pigo/internal/auth"
 	"github.com/Lowpower/pigo/internal/codescript"
 	"github.com/Lowpower/pigo/internal/ext"
+	"github.com/Lowpower/pigo/internal/llama"
 	"github.com/Lowpower/pigo/internal/models"
 	"github.com/Lowpower/pigo/internal/tools"
 )
@@ -63,10 +63,32 @@ func (t codeTool) Execute(ctx context.Context, args map[string]any) (string, boo
 	}
 	started := time.Now()
 	res, err := codescript.Run(ctx, code, t.engine.scriptEnv())
+	t.engine.noteScriptUsage(ctx, res.Usage)
 	if err != nil {
 		return res.WithErrorTook(time.Since(started), err), true
 	}
 	return res.WithTook(time.Since(started)), false
+}
+
+// noteScriptUsage records models.classify usage on the codemode tool result.
+// A direct Execute with no outcome box falls back to a session usage entry.
+func (e *Engine) noteScriptUsage(ctx context.Context, usage *ai.Usage) {
+	if e == nil || usage == nil {
+		return
+	}
+	if box := ext.OutcomeBox(ctx); box != nil {
+		if box.Usage == nil {
+			copied := *usage
+			box.Usage = &copied
+			return
+		}
+		sum := ai.AddUsage(*box.Usage, *usage)
+		box.Usage = &sum
+		return
+	}
+	if e.Opts.Session != nil {
+		_, _ = e.Opts.Session.AppendUsage("classify", "", "", *usage, "")
+	}
 }
 
 func (e *Engine) scriptEnv() codescript.Env {
@@ -112,6 +134,9 @@ func (e *Engine) scriptEnv() codescript.Env {
 					item.OutputSchema = s.OutputSchema()
 				}
 			}
+			if c, ok := tool.(tools.PromptContributor); ok {
+				item.Guidelines = append([]string(nil), c.PromptGuidelines()...)
+			}
 			list = append(list, item)
 		}
 	}
@@ -130,38 +155,78 @@ func (e *Engine) scriptEnv() codescript.Env {
 			}
 			return scriptToolText(name, e.runLoose(ctx, name, args))
 		},
-		Models: e.scriptModels,
+		Models: func(typ, provider string) ([]codescript.ModelInfo, error) {
+			return e.scriptModelList(typ, provider, true)
+		},
+		ModelsOfType: func(typ, provider string) ([]codescript.ModelInfo, error) {
+			return e.scriptModelList(typ, provider, false)
+		},
+		ModelOfType: e.scriptModelOfType,
+		Classify: func(ctx context.Context, args map[string]any) map[string]any {
+			return e.classifyCall(ctx, args, false)
+		},
 		GenerateImages: func(ctx context.Context, args map[string]any) map[string]any {
 			return e.doHostGenerateImages(ctx, args)
 		},
 	}
 }
 
-func (e *Engine) scriptModels(typ, provider string) ([]codescript.ModelInfo, error) {
-	switch typ {
+func (e *Engine) scriptModelList(kind, provider string, available bool) ([]codescript.ModelInfo, error) {
+	switch kind {
 	case "chat", "classifier", "image":
 	default:
-		return nil, fmt.Errorf("unknown model type %q", typ)
+		return nil, fmt.Errorf("unknown model type %q", kind)
 	}
-	var out []codescript.ModelInfo
-	for _, m := range models.AvailableOfType(typ, auth.AuthenticatedIDs(auth.Open(e.Opts.AgentDir))) {
-		if provider != "" && m.Provider != provider {
+	var list []models.Model
+	if available {
+		list = e.availableModels(kind)
+	} else {
+		list = models.OfType(kind)
+	}
+	list = e.sessionModels(e.mergeVirtual(filterProvider(list, provider)))
+	out := make([]codescript.ModelInfo, 0, len(list))
+	for _, m := range list {
+		if m.ModelType() != kind {
 			continue
 		}
-		out = append(out, codescript.ModelInfo{
-			Type:          m.ModelType(),
-			Provider:      m.Provider,
-			ID:            m.ID,
-			Name:          m.Name,
-			API:           m.API,
-			Input:         append([]string(nil), m.Input...),
-			ContextWindow: m.ContextWindow,
-		})
-	}
-	if out == nil {
-		out = []codescript.ModelInfo{}
+		out = append(out, scriptModelInfo(m))
 	}
 	return out, nil
+}
+
+func (e *Engine) scriptModelOfType(kind, provider, id string) (codescript.ModelInfo, bool, error) {
+	switch kind {
+	case "chat", "classifier", "image":
+	default:
+		return codescript.ModelInfo{}, false, fmt.Errorf("unknown model type %q", kind)
+	}
+	if e.disableLlama && provider == llama.ProviderID {
+		return codescript.ModelInfo{}, false, nil
+	}
+	if vm, ok := e.lookupVirtual(provider, id); ok {
+		m := vm.model()
+		if m.ModelType() != kind {
+			return codescript.ModelInfo{}, false, nil
+		}
+		return scriptModelInfo(m), true, nil
+	}
+	m, ok := models.ModelOfType(kind, provider, id)
+	if !ok {
+		return codescript.ModelInfo{}, false, nil
+	}
+	return scriptModelInfo(m), true, nil
+}
+
+func scriptModelInfo(m models.Model) codescript.ModelInfo {
+	return codescript.ModelInfo{
+		Type:          m.ModelType(),
+		Provider:      m.Provider,
+		ID:            m.ID,
+		Name:          m.Name,
+		API:           m.API,
+		Input:         append([]string(nil), m.Input...),
+		ContextWindow: m.ContextWindow,
+	}
 }
 
 func (e *Engine) codemodeListing() string {

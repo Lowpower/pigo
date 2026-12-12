@@ -18,11 +18,15 @@ short.
 | `image(value)` | Records an image on the tool result. The value is a base64 data URL, an `{ image_url }` object, or `{ type: "image", data, mimeType }`. PNG, JPEG, GIF, and WebP are accepted. Invalid base64 or mime is rejected and is not written into the result. A valid image is saved to a user-only temporary file, and the result names that path. |
 | `console.log/info/warn/error/debug` | Adds one line per call. |
 | `store(key, value)` / `load(key)` | Keeps one JSON value for later `codemode` calls in the same session. |
+| `exit()` | Ends the script successfully. Text, images, and console output collected so far are kept. The return value is discarded, including when the script catches `exit()` and returns later. |
+| `ALL_TOOLS` | Every callable tool as `{ name, description }`. `name` is the JavaScript identifier. The list includes tools this description does not list. `description` includes that tool's prompt guidelines. |
 | `searchTools(query, { limit?, namespace? })` | Async. Resolves to `{ name, description }[]`. Default limit is 8. |
 | `describeTool(name)` | Async. Resolves to `{ description, declaration }`, or `null`. |
 | `describeNamespace(name)` | Async. Resolves to `{ name, description?, instructions?, tools }`, or `null`. |
-| `models.getAvailableOfType(type, provider?)` | Async. Lists `chat`, `classifier`, or `image` models whose provider has credentials. |
-| `models.classify(model, context)` | Async. Resolves to `{ stopReason: "error", errorMessage: "not implemented" }`. |
+| `models.getModelsOfType(type, provider?)` | Async. Every known `chat`, `classifier`, or `image` model, optionally for one provider. |
+| `models.getAvailableOfType(type, provider?)` | Async. Lists `chat`, `classifier`, or `image` models whose provider has credentials. OpenAI classifiers stay hidden while the stored OpenAI credential is ChatGPT OAuth. |
+| `models.getModelOfType(type, provider, id)` | Async. One catalog row, or `null`. |
+| `models.classify(model, context)` | Async. `model` is `{ provider, id }`. `context` is `{ state, questions, images? }`. Resolves to `{ stopReason, answers, usage?, errorMessage? }`. `stopReason` is `stop`, `error`, or `aborted`. A missing or incomplete model rejects. Provider, auth, and question-shape failures resolve with `stopReason: "error"` and do not reject. Usage from the call is included on the result and added to the codemode tool result, which counts toward the session cost. |
 | `models.generateImages(model, context)` | Async. Generates images with the session credentials of the model's provider and adds the usage to the session cost. `model` is `{ provider, id }`; omit both for the default OpenRouter model. `context` is `{ prompt }` or `{ messages }` (user text is joined). Resolves to `{ provider, model, stopReason, images, usage?, errorMessage? }`. `stopReason` is `stop` or `error`; `images` are `{ type: "image", data, mimeType }` blocks that `image()` accepts. |
 
 `searchTools`, `describeTool`, and `describeNamespace` return promises. Await
@@ -49,6 +53,9 @@ MCP-shaped tools (a namespace, or a name containing `mcp__`) resolve to
 `structuredContent` is `unknown`.
 
 Several `tools` and `models` calls may run at the same time via `Promise.all`.
+`models.classify` and `models.generateImages` share a limit of four in-flight
+calls per script. Further calls wait for a free slot. A classify call that
+rejects before the provider runs does not take a slot.
 
 ## Output
 
