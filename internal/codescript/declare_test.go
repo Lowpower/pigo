@@ -100,7 +100,13 @@ func TestNamespaceDashAndAlias(t *testing.T) {
 func TestToolDescriptionStaysSpecific(t *testing.T) {
 	if !strings.Contains(ToolDescription, "await searchTools()") ||
 		!strings.Contains(ToolDescription, "await describeTool()") ||
-		!strings.Contains(ToolDescription, "await describeNamespace()") {
+		!strings.Contains(ToolDescription, "await describeNamespace()") ||
+		!strings.Contains(ToolDescription, "ALL_TOOLS") ||
+		!strings.Contains(ToolDescription, "exit()") ||
+		!strings.Contains(ToolDescription, "models.getModelOfType") {
+		t.Fatal(ToolDescription)
+	}
+	if strings.Contains(ToolDescription, "not implemented") {
 		t.Fatal(ToolDescription)
 	}
 	if strings.Contains(strings.ToLower(ToolDescription), "always reject") || strings.Contains(ToolDescription, "pi.dev") {

@@ -1,14 +1,19 @@
 package runtime
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/Lowpower/pigo/internal/agent"
 	"github.com/Lowpower/pigo/internal/auth"
+	"github.com/Lowpower/pigo/internal/codescript"
 	"github.com/Lowpower/pigo/internal/models"
 	"github.com/Lowpower/pigo/internal/session"
+	"github.com/Lowpower/pigo/internal/tools"
 )
 
 func TestHostClassifyRecordsSessionCost(t *testing.T) {
@@ -192,6 +197,168 @@ func TestAvailableClassifiersHideOpenAIOAuth(t *testing.T) {
 	if !hostHasModel(shown["models"], "gpt-6-luna") {
 		t.Fatalf("runtime key hid classifier: %#v", shown["models"])
 	}
+}
+
+func TestScriptCatalogMatchesHostFilters(t *testing.T) {
+	dir := t.TempDir()
+	models.SetRemoteOverlay("openai", []models.Model{{
+		ID: "gpt-6-luna", Type: "classifier", API: "openai-decisions",
+	}})
+	t.Cleanup(models.ClearOverlays)
+	if _, err := auth.Open(dir).Modify("openai", func(*auth.Credential) (*auth.Credential, error) {
+		return &auth.Credential{Type: auth.TypeOAuth, Access: "sub-token"}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{Opts: Options{AgentDir: dir}}
+	env := e.scriptEnv()
+	hidden, err := env.Models("classifier", "openai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if infoHas(hidden, "gpt-6-luna") {
+		t.Fatalf("oauth listed classifier: %#v", hidden)
+	}
+	known, err := env.ModelsOfType("classifier", "openai")
+	if err != nil || !infoHas(known, "gpt-6-luna") {
+		t.Fatalf("catalog = %#v err %v", known, err)
+	}
+	one, ok, err := env.ModelOfType("classifier", "openai", "gpt-6-luna")
+	if err != nil || !ok || one.API != "openai-decisions" {
+		t.Fatalf("model %#v ok %v err %v", one, ok, err)
+	}
+	if _, ok, err = env.ModelOfType("classifier", "openai", "missing"); err != nil || ok {
+		t.Fatalf("missing ok %v err %v", ok, err)
+	}
+	auth.SetProcessAPIKey("openai", "sk-runtime")
+	t.Cleanup(func() { auth.ClearProcessAPIKey("openai") })
+	shown, err := env.Models("classifier", "openai")
+	if err != nil || !infoHas(shown, "gpt-6-luna") {
+		t.Fatalf("runtime key hid classifier: %#v err %v", shown, err)
+	}
+}
+
+func TestCodemodeClassifyRecordsToolResultOnce(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/decisions" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"answers": []any{map[string]any{"type": "predicate", "name": "approved", "probability": 0.9}},
+			"usage":   map[string]any{"input_tokens": 1000, "output_tokens": 0},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	const provider = "clf-script"
+	registerScriptClassifier(t, provider, srv.URL+"/v1")
+	auth.SetProcessAPIKey(provider, "secret")
+
+	dir := t.TempDir()
+	e := scriptEngine(dir)
+	code := `const row = await models.classify({provider:"clf-script", id:"luna"}, {state:{text:"ok"}, questions:{approved:{type:"bool", instructions:"approve?"}}}); return row.stopReason;`
+	out, isErr := e.Executor().Execute(context.Background(), agent.ToolCall{
+		ID: "call-clf", Name: "codemode", Args: map[string]any{"code": code},
+	})
+	if isErr || !strings.HasPrefix(out, "stop") {
+		t.Fatalf("out %q err %v", out, isErr)
+	}
+	if usageEntryCount(e.Opts.Session) != 0 {
+		t.Fatal("script classify wrote a session usage entry")
+	}
+	meta := e.takeResultMeta(agent.ToolCall{ID: "call-clf"})
+	if meta.Usage == nil || meta.Usage.Input != 1000 || meta.Usage.Cost.Total <= 0 {
+		t.Fatalf("usage %+v", meta.Usage)
+	}
+	e.PersistTranscript([]agent.Msg{{
+		Role: agent.RoleToolResult, ToolName: "codemode", ToolCallID: "call-clf",
+		Text: out, Usage: meta.Usage,
+	}})
+	if session.CollectStats(e.Opts.Session, nil, 0, "", nil).Cost <= 0 {
+		t.Fatal("persisted tool result did not increase session cost")
+	}
+}
+
+func TestCodemodeClassifyDirectExecuteRecordsUsage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"answers": []any{map[string]any{"type": "predicate", "name": "approved", "probability": 0.9}},
+			"usage":   map[string]any{"input_tokens": 1000, "output_tokens": 0},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	const provider = "clf-direct"
+	registerScriptClassifier(t, provider, srv.URL+"/v1")
+	auth.SetProcessAPIKey(provider, "secret")
+	e := scriptEngine(t.TempDir())
+	out, isErr := codeTool{engine: e}.Execute(context.Background(), map[string]any{
+		"code": `const row = await models.classify({provider:"clf-direct", id:"luna"}, {state:{text:"ok"}, questions:{approved:{type:"bool", instructions:"approve?"}}}); return row.stopReason;`,
+	})
+	if isErr || !strings.HasPrefix(out, "stop") {
+		t.Fatalf("out %q err %v", out, isErr)
+	}
+	if usageEntryCount(e.Opts.Session) != 1 {
+		t.Fatalf("usage entries = %d", usageEntryCount(e.Opts.Session))
+	}
+	if session.CollectStats(e.Opts.Session, nil, 0, "", nil).Cost <= 0 {
+		t.Fatal("direct execute did not record session cost")
+	}
+}
+
+func TestCodemodeClassifyProviderErrorResolves(t *testing.T) {
+	const provider = "clf-nokey"
+	registerScriptClassifier(t, provider, "http://127.0.0.1:1/v1")
+	e := scriptEngine(t.TempDir())
+	out, isErr := codeTool{engine: e}.Execute(context.Background(), map[string]any{
+		"code": `const row = await models.classify({provider:"clf-nokey", id:"luna"}, {state:{text:"x"}, questions:{approved:{type:"bool", instructions:"yes?"}}}); return row.stopReason;`,
+	})
+	if isErr || !strings.HasPrefix(out, "error") {
+		t.Fatalf("out %q err %v", out, isErr)
+	}
+}
+
+func registerScriptClassifier(t *testing.T, provider, base string) {
+	t.Helper()
+	models.RegisterProvider(models.ProviderSpec{
+		ID: provider,
+		Models: []models.Model{{
+			Provider: provider, ID: "luna", Type: "classifier", API: "openai-decisions",
+			BaseURL: base, Cost: &models.Cost{Input: 1}, Input: []string{"text"},
+		}},
+	})
+	auth.RegisterProvider(auth.Provider{ID: provider, APIKey: &auth.APIKeyHandler{Name: provider}})
+	t.Cleanup(func() {
+		models.UnregisterProvider(provider)
+		auth.UnregisterProvider(provider)
+		auth.ClearProcessAPIKey(provider)
+	})
+}
+
+func scriptEngine(dir string) *Engine {
+	e := &Engine{Opts: Options{AgentDir: dir, Session: session.New(dir, dir)}}
+	reg := tools.NewRegistry()
+	reg.Upsert(codeTool{engine: e})
+	e.Tools = reg
+	return e
+}
+
+func usageEntryCount(m *session.Manager) int {
+	n := 0
+	for _, entry := range m.Entries() {
+		if entry.Type == "usage" {
+			n++
+		}
+	}
+	return n
+}
+
+func infoHas(list []codescript.ModelInfo, id string) bool {
+	for _, info := range list {
+		if info.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func hostHasModel(raw any, id string) bool {
