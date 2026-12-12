@@ -812,3 +812,280 @@ func TestLoadUserJSONKeepsSchema(t *testing.T) {
 		t.Fatalf("models.json rewritten:\n%s", got)
 	}
 }
+
+func TestLoadUserJSONModelOverridesPatchChatModels(t *testing.T) {
+	low := "low-base"
+	high := "high-base"
+	on := true
+	width, height := 100, 200
+	RegisterProvider(ProviderSpec{
+		ID: "ovr-json", DefaultAPI: "openai-completions", BaseURL: "https://base.example/v1",
+		Models: []Model{
+			{
+				Provider: "ovr-json", ID: "chat-1", Name: "Old",
+				API: "openai-completions", BaseURL: "https://base.example/v1",
+				Reasoning: &on, ContextWindow: 1000, MaxTokens: 100,
+				Input: []string{"text", "image"},
+				Cost: &Cost{
+					Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4,
+					Tiers: []CostTier{{InputTokensAbove: 50, Input: 9}},
+				},
+				PromptCache:      &PromptCache{Short: 300, Long: 3600},
+				ThinkingLevelMap: map[string]*string{"low": &low, "high": &high},
+				SamplingParams:   map[string]any{"temperature": 0.2, "top_p": 0.9},
+				SamplingParamsByThinkingLevel: map[string]map[string]any{
+					"high": {"temperature": float64(1)},
+				},
+				Headers:     map[string]string{"X-Builtin": "base"},
+				InputLimits: &InputLimits{Images: &ImageInputLimits{Resize: &ImageResize{MaxWidth: &width, MaxHeight: &height}}},
+				Compat: &Compat{
+					ThinkingFormat:          "keep",
+					SupportsMidConvoEffort:  true,
+					SupportsAdditionalTools: true,
+					OpenRouterRouting:       map[string]any{"only": []any{"a"}, "extra": "keep"},
+					VercelGatewayRouting:    &VercelGatewayRouting{Only: []string{"a"}, Order: []string{"z"}},
+					ChatTemplateKwargs:      map[string]any{"a": "1"},
+				},
+			},
+			{Provider: "ovr-json", ID: "chat-1", Type: "classifier", Name: "Classy", API: "openai-completions", ContextWindow: 10},
+			{Provider: "ovr-json", ID: "chat-1", Type: "image", Name: "Img", API: "openai-completions"},
+			{
+				Provider: "ovr-json", ID: "chat-tiers", Name: "Tiers",
+				API: "openai-completions", ContextWindow: 1000,
+				Cost: &Cost{Input: 1, Output: 2, Tiers: []CostTier{{InputTokensAbove: 50, Input: 9}}},
+			},
+			{Provider: "ovr-json", ID: "chat-keep", Name: "Stay", API: "openai-completions", ContextWindow: 7},
+			{Provider: "ovr-json", ID: "chat-zero", Name: "Zero", API: "openai-completions", ContextWindow: 1000, MaxTokens: 100},
+		},
+	})
+	t.Cleanup(func() {
+		ClearOverlays()
+		UnregisterProvider("ovr-json")
+	})
+	path := filepath.Join(t.TempDir(), "models.json")
+	body := `{
+  "providers": {
+    "ovr-json": {
+      "modelOverrides": {
+        "chat-1": {
+          "name": "New",
+          "reasoning": false,
+          "contextWindow": 4096,
+          "maxTokens": 0,
+          "input": [],
+          "cost": {"input": 0, "cacheRead": 0.5},
+          "promptCache": {"short": 120},
+          "thinkingLevelMap": {"low": "low-over", "high": null},
+          "samplingParams": {"temperature": 0.7},
+          "samplingParamsByThinkingLevel": {"high": {"top_k": 20}, "low": {"temperature": 0}},
+          "headers": {"X-Builtin": "", "X-Override": "yes", "X-Skip": ""},
+          "inputLimits": {"images": {"resize": {"maxBytes": 50}}},
+          "compat": {
+            "supportsMidConvoEffort": false,
+            "openRouterRouting": {"only": ["b"]},
+            "vercelGatewayRouting": {"only": ["b"]},
+            "chatTemplateKwargs": {"b": "2"}
+          }
+        },
+        "chat-tiers": {"cost": {"tiers": [{"inputTokensAbove": 1, "input": 2}]}},
+        "chat-keep": {},
+        "chat-zero": {"contextWindow": 0, "maxTokens": 0},
+        "missing": {"contextWindow": 1}
+      }
+    }
+  }
+}`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := LoadUserJSON(path); err != nil {
+		t.Fatal(err)
+	}
+
+	var chat Model
+	foundChat := false
+	for _, m := range AllModels() {
+		if m.Provider != "ovr-json" || m.ID != "chat-1" {
+			continue
+		}
+		switch m.ModelType() {
+		case "chat":
+			chat = m
+			foundChat = true
+		case "classifier":
+			if m.Name != "Classy" || m.ContextWindow != 10 {
+				t.Fatalf("classifier changed: %+v", m)
+			}
+		case "image":
+			if m.Name != "Img" {
+				t.Fatalf("image changed: %+v", m)
+			}
+		}
+	}
+	if !foundChat {
+		t.Fatal("chat model missing")
+	}
+	if chat.Name != "New" || chat.API != "openai-completions" || chat.BaseURL != "https://base.example/v1" {
+		t.Fatalf("identity = %+v", chat)
+	}
+	if chat.Reasoning == nil || *chat.Reasoning {
+		t.Fatalf("reasoning = %v", chat.Reasoning)
+	}
+	if chat.ContextWindow != 4096 || chat.MaxTokens != 0 {
+		t.Fatalf("window=%d max=%d", chat.ContextWindow, chat.MaxTokens)
+	}
+	if len(chat.Input) != 0 {
+		t.Fatalf("input = %#v", chat.Input)
+	}
+	if chat.Cost == nil || chat.Cost.Input != 0 || chat.Cost.Output != 2 || chat.Cost.CacheRead != 0.5 || chat.Cost.CacheWrite != 4 {
+		t.Fatalf("cost = %+v", chat.Cost)
+	}
+	if len(chat.Cost.Tiers) != 1 || chat.Cost.Tiers[0].InputTokensAbove != 50 || chat.Cost.Tiers[0].Input != 9 {
+		t.Fatalf("tiers = %+v", chat.Cost.Tiers)
+	}
+	if chat.PromptCache == nil || chat.PromptCache.Short != 120 || chat.PromptCache.Long != 3600 {
+		t.Fatalf("promptCache = %+v", chat.PromptCache)
+	}
+	if got := chat.ThinkingLevelMap["low"]; got == nil || *got != "low-over" {
+		t.Fatalf("low = %#v", chat.ThinkingLevelMap["low"])
+	}
+	if high, ok := chat.ThinkingLevelMap["high"]; !ok || high != nil {
+		t.Fatalf("high = %#v ok=%v", high, ok)
+	}
+	if chat.SamplingParams["temperature"] != 0.7 || chat.SamplingParams["top_p"] != 0.9 {
+		t.Fatalf("sampling = %#v", chat.SamplingParams)
+	}
+	highParams := chat.SamplingParamsByThinkingLevel["high"]
+	if highParams["temperature"] != float64(1) || highParams["top_k"] != float64(20) {
+		t.Fatalf("high sampling = %#v", highParams)
+	}
+	if chat.SamplingParamsByThinkingLevel["low"]["temperature"] != float64(0) {
+		t.Fatalf("low sampling = %#v", chat.SamplingParamsByThinkingLevel["low"])
+	}
+	if chat.Headers["X-Builtin"] != "base" || chat.Headers["X-Override"] != "yes" {
+		t.Fatalf("headers = %#v", chat.Headers)
+	}
+	if _, ok := chat.Headers["X-Skip"]; ok {
+		t.Fatalf("empty header kept: %#v", chat.Headers)
+	}
+	resize := chat.ImageResize()
+	if resize == nil || resize.MaxWidth == nil || *resize.MaxWidth != 100 || resize.MaxHeight == nil || *resize.MaxHeight != 200 {
+		t.Fatalf("resize = %+v", resize)
+	}
+	if resize.MaxBytes == nil || *resize.MaxBytes != 50 {
+		t.Fatalf("maxBytes = %+v", resize)
+	}
+	if chat.Compat == nil || chat.Compat.SupportsMidConvoEffort || !chat.Compat.SupportsAdditionalTools || chat.Compat.ThinkingFormat != "keep" {
+		t.Fatalf("compat = %+v", chat.Compat)
+	}
+	only, ok := chat.Compat.OpenRouterRouting["only"].([]any)
+	if !ok || len(only) != 1 || only[0] != "b" || chat.Compat.OpenRouterRouting["extra"] != "keep" {
+		t.Fatalf("routing = %#v", chat.Compat.OpenRouterRouting)
+	}
+	gw := chat.Compat.VercelGatewayRouting
+	if gw == nil || len(gw.Only) != 1 || gw.Only[0] != "b" || len(gw.Order) != 1 || gw.Order[0] != "z" {
+		t.Fatalf("vercel = %+v", gw)
+	}
+	kwargs, ok := chat.Compat.ChatTemplateKwargs.(map[string]any)
+	if !ok || kwargs["a"] != "1" || kwargs["b"] != "2" {
+		t.Fatalf("kwargs = %#v", chat.Compat.ChatTemplateKwargs)
+	}
+	tiers, ok := Lookup("ovr-json", "chat-tiers")
+	if !ok || tiers.Cost == nil || tiers.Cost.Input != 1 || tiers.Cost.Output != 2 {
+		t.Fatalf("tier model cost = %+v ok=%v", tiers.Cost, ok)
+	}
+	if len(tiers.Cost.Tiers) != 1 || tiers.Cost.Tiers[0].InputTokensAbove != 1 || tiers.Cost.Tiers[0].Input != 2 {
+		t.Fatalf("replaced tiers = %+v", tiers.Cost.Tiers)
+	}
+	kept, ok := Lookup("ovr-json", "chat-keep")
+	if !ok || kept.Name != "Stay" || kept.ContextWindow != 7 {
+		t.Fatalf("empty override changed model: %+v ok=%v", kept, ok)
+	}
+	zero, ok := Lookup("ovr-json", "chat-zero")
+	if !ok || zero.ContextWindow != 0 || zero.MaxTokens != 0 {
+		t.Fatalf("explicit zero = %+v ok=%v", zero, ok)
+	}
+	if _, ok := Lookup("ovr-json", "missing"); ok {
+		t.Fatal("unknown override id was added")
+	}
+
+	cleared := filepath.Join(t.TempDir(), "cleared.json")
+	if err := os.WriteFile(cleared, []byte(`{"providers":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := LoadUserJSON(cleared); err != nil {
+		t.Fatal(err)
+	}
+	restored, ok := Lookup("ovr-json", "chat-1")
+	if !ok || restored.Name != "Old" || restored.ContextWindow != 1000 || restored.MaxTokens != 100 {
+		t.Fatalf("override stuck after reload: %+v ok=%v", restored, ok)
+	}
+}
+
+func TestLoadUserJSONModelOverridesApplyAfterModels(t *testing.T) {
+	RegisterProvider(ProviderSpec{
+		ID: "ovr-both", DefaultAPI: "openai-completions", BaseURL: "https://base.example/v1",
+		Models: []Model{{
+			Provider: "ovr-both", ID: "chat-1", Name: "Old",
+			API: "openai-completions", BaseURL: "https://base.example/v1",
+			ContextWindow: 1000,
+			Cost:          &Cost{Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4},
+			Headers:       map[string]string{"X-Builtin": "base"},
+		}},
+	})
+	t.Cleanup(func() {
+		ClearOverlays()
+		UnregisterProvider("ovr-both")
+	})
+	path := filepath.Join(t.TempDir(), "models.json")
+	body := `{
+  "providers": {
+    "ovr-both": {
+      "models": [
+        {"id": "chat-1", "contextWindow": 5, "name": "FromList", "headers": {"X-A": "from-models", "X-C": "from-models"}, "cost": {"cacheRead": 8}},
+        {"id": "added", "name": "Added"}
+      ],
+      "modelOverrides": {
+        "chat-1": {
+          "contextWindow": 9,
+          "name": "Over",
+          "headers": {"X-A": "from-override", "x-a": "also", "X-B": "from-override"}
+        },
+        "nope": {"name": "Nope"}
+      }
+    }
+  }
+}`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := LoadUserJSON(path); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := Lookup("ovr-both", "chat-1")
+	if !ok {
+		t.Fatal("missing chat-1")
+	}
+	if m.Name != "Over" || m.ContextWindow != 9 {
+		t.Fatalf("metadata = name %q window %d", m.Name, m.ContextWindow)
+	}
+	if m.Cost == nil || m.Cost.CacheRead != 8 || m.Cost.Input != 0 || m.Cost.Output != 0 {
+		t.Fatalf("models[] cost = %+v", m.Cost)
+	}
+	if m.Headers["X-A"] != "from-models" || m.Headers["X-B"] != "from-override" || m.Headers["X-C"] != "from-models" {
+		t.Fatalf("headers = %#v", m.Headers)
+	}
+	if _, ok := m.Headers["X-Builtin"]; ok {
+		t.Fatalf("builtin header survived models[] replace: %#v", m.Headers)
+	}
+	if _, ok := m.Headers["x-a"]; ok {
+		t.Fatalf("override header kept beside models[] header: %#v", m.Headers)
+	}
+	added, ok := Lookup("ovr-both", "added")
+	if !ok || added.Name != "Added" {
+		t.Fatalf("added = %+v ok=%v", added, ok)
+	}
+	if _, ok := Lookup("ovr-both", "nope"); ok {
+		t.Fatal("unknown override id was added")
+	}
+}
