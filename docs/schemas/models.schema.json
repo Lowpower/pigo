@@ -600,6 +600,193 @@
                 "id"
               ]
             }
+          },
+          "modelOverrides": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "reasoning": {
+                  "type": "boolean"
+                },
+                "thinkingLevelMap": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "description": "Merged per level. null clears that level."
+                },
+                "input": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Replaces the input list. An empty array clears it."
+                },
+                "cost": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "input": {
+                      "type": "number"
+                    },
+                    "output": {
+                      "type": "number"
+                    },
+                    "cacheRead": {
+                      "type": "number"
+                    },
+                    "cacheWrite": {
+                      "type": "number"
+                    },
+                    "tiers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "inputTokensAbove": {
+                            "type": "integer"
+                          },
+                          "input": {
+                            "type": "number"
+                          },
+                          "output": {
+                            "type": "number"
+                          },
+                          "cacheRead": {
+                            "type": "number"
+                          },
+                          "cacheWrite": {
+                            "type": "number"
+                          }
+                        },
+                        "description": "Price used when total input exceeds inputTokensAbove."
+                      }
+                    }
+                  },
+                  "description": "Dollars per million tokens. Set fields replace those prices. tiers replaces the whole tier list."
+                },
+                "maxTokens": {
+                  "type": "integer",
+                  "description": "Replaces maxTokens when set, including 0."
+                },
+                "contextWindow": {
+                  "type": "integer",
+                  "description": "Replaces contextWindow when set, including 0."
+                },
+                "headers": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Request headers under a models[] header map. The models[] value wins for the same name, ignoring letter case. Empty values are ignored."
+                },
+                "compat": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "Merged per field onto the model. openRouterRouting, vercelGatewayRouting, chatTemplateKwargs, and chatTemplateArgs merge one level deeper."
+                },
+                "promptCache": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "short": {
+                      "type": "integer"
+                    },
+                    "long": {
+                      "type": "integer"
+                    }
+                  },
+                  "description": "Prompt-cache lifetime in seconds. Set fields replace those tiers."
+                },
+                "inputLimits": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "images": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "resize": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "maxWidth": {
+                              "type": "integer"
+                            },
+                            "maxHeight": {
+                              "type": "integer"
+                            },
+                            "maxBytes": {
+                              "type": "integer"
+                            },
+                            "jpegQuality": {
+                              "type": "integer"
+                            }
+                          },
+                          "description": "Nil fields fall back to the global auto-resize edge (2000px)."
+                        }
+                      }
+                    }
+                  },
+                  "description": "Image resize profile merged onto the model."
+                },
+                "samplingParams": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "Merged per key onto the model. Unknown keys are sent as-is."
+                },
+                "samplingParamsByThinkingLevel": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "off": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "minimal": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "low": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "medium": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "high": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "xhigh": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "max": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "description": "Merged per thinking level, then per key."
+                }
+              },
+              "description": "Partial metadata for one existing chat model. Does not include id, api, baseUrl, or type."
+            },
+            "description": "Patches chat models that already exist on this provider. Unknown ids are ignored. This is not compaction.modelOverrides in settings.json."
           }
         },
         "description": "One providers entry."
