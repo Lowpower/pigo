@@ -171,6 +171,35 @@ Unknown provider ids are registered, including API-key auth. `apiKey` in
 requests. Overlaying a custom gateway onto a builtin id such as `openai` still
 merges catalogs; prefer a distinct provider id. See [providers.md](providers.md).
 
+## modelOverrides
+
+`modelOverrides` patches a chat model that already exists on that provider. It does not add a model, and an unknown id is ignored. Image and classifier rows with the same id stay unchanged. This is not `compaction.modelOverrides` in settings, which only sets compaction token budgets.
+
+The patch is applied after `models` entries. `/model`, `--list-models`, the context window, cost, and cache warming all read the patched model.
+
+- `name`, `reasoning`, `input`, `contextWindow`, and `maxTokens` replace the current value. A missing field stays. `input: []` clears the input list. `0` is kept for `contextWindow` and `maxTokens`.
+- `thinkingLevelMap`, `promptCache`, and `samplingParams` merge per key. A thinking level set to `null` clears that level.
+- `cost` replaces only the prices you set. `tiers`, when present, replaces the whole tier list.
+- `inputLimits` and `samplingParamsByThinkingLevel` merge with the current model.
+- `compat` merges per field. `openRouterRouting`, `vercelGatewayRouting`, `chatTemplateKwargs`, and `chatTemplateArgs` merge one level deeper.
+- `headers` sit under headers from a `models` entry. The `models` value wins for the same name, ignoring letter case. An empty value does not remove a header. `id`, `api`, `baseUrl`, and `type` are not override fields.
+
+```json
+{
+  "providers": {
+    "anthropic": {
+      "modelOverrides": {
+        "claude-sonnet-4-5": {
+          "contextWindow": 200000,
+          "cost": { "cacheRead": 0.3 },
+          "promptCache": { "short": 300 }
+        }
+      }
+    }
+  }
+}
+```
+
 ## samplingParams
 
 `samplingParams` is a free-form object of OpenAI-compatible request fields.

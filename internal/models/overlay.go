@@ -33,10 +33,11 @@ type UserJSONProvider struct {
 }
 
 var (
-	overlayMu     sync.Mutex
-	remote        = map[string][]Model{}
-	userJSON      = map[string][]Model{}
-	userJSONSpecs = map[string]UserJSONProvider{}
+	overlayMu         sync.Mutex
+	remote            = map[string][]Model{}
+	userJSON          = map[string][]Model{}
+	userJSONSpecs     = map[string]UserJSONProvider{}
+	userJSONOverrides = map[string]map[string]modelOverride{}
 	// openRouterUserActive replaces openrouter chat models with openRouterUserModels.
 	// Inactive leaves the public snapshot in place, even if a list is on disk.
 	openRouterUserActive bool
@@ -61,6 +62,24 @@ func UserJSONProviders() []UserJSONProvider {
 		out = append(out, p)
 	}
 	return out
+}
+
+func setUserModelOverrides(in map[string]map[string]modelOverride) {
+	overlayMu.Lock()
+	defer overlayMu.Unlock()
+	userJSONOverrides = map[string]map[string]modelOverride{}
+	for id, overs := range in {
+		if id == "" || len(overs) == 0 {
+			continue
+		}
+		userJSONOverrides[id] = overs
+	}
+}
+
+func userModelOverrides(providerID string) map[string]modelOverride {
+	overlayMu.Lock()
+	defer overlayMu.Unlock()
+	return userJSONOverrides[providerID]
 }
 
 func setUserJSONProviders(list []UserJSONProvider) {
@@ -155,6 +174,7 @@ func ClearOverlays() {
 	remote = map[string][]Model{}
 	userJSON = map[string][]Model{}
 	userJSONSpecs = map[string]UserJSONProvider{}
+	userJSONOverrides = map[string]map[string]modelOverride{}
 	openRouterUserActive = false
 	openRouterUserModels = nil
 }

@@ -14,14 +14,15 @@ type userModelsFile struct {
 }
 
 type userProvider struct {
-	Name    string            `json:"name"`
-	BaseURL string            `json:"baseUrl"`
-	API     string            `json:"api"`
-	APIKey  string            `json:"apiKey"`
-	OAuth   string            `json:"oauth"`
-	Headers map[string]string `json:"headers"`
-	Compat  *Compat           `json:"compat"`
-	Models  []Model           `json:"models"`
+	Name           string                   `json:"name"`
+	BaseURL        string                   `json:"baseUrl"`
+	API            string                   `json:"api"`
+	APIKey         string                   `json:"apiKey"`
+	OAuth          string                   `json:"oauth"`
+	Headers        map[string]string        `json:"headers"`
+	Compat         *Compat                  `json:"compat"`
+	Models         []Model                  `json:"models"`
+	ModelOverrides map[string]modelOverride `json:"modelOverrides"`
 }
 
 // LoadUserJSON applies ~/.pigo/agent/models.json overlays (and registers unknown providers).
@@ -31,6 +32,7 @@ func LoadUserJSON(path string) error {
 	if err != nil {
 		if os.IsNotExist(err) {
 			setUserJSONProviders(nil)
+			setUserModelOverrides(nil)
 			return nil
 		}
 		return err
@@ -45,6 +47,7 @@ func LoadUserJSON(path string) error {
 		}
 	}
 	specs := make([]UserJSONProvider, 0, len(file.Providers))
+	overrides := make(map[string]map[string]modelOverride, len(file.Providers))
 	for id, p := range file.Providers {
 		oauth := strings.TrimSpace(p.OAuth)
 		specs = append(specs, UserJSONProvider{
@@ -91,8 +94,12 @@ func LoadUserJSON(path string) error {
 			RegisterProvider(spec)
 		}
 		SetUserOverlay(id, models)
+		if cleaned := cleanModelOverrides(p.ModelOverrides); len(cleaned) > 0 {
+			overrides[id] = cleaned
+		}
 	}
 	setUserJSONProviders(specs)
+	setUserModelOverrides(overrides)
 	hasKey := false
 	for _, p := range file.Providers {
 		if strings.TrimSpace(p.APIKey) != "" {

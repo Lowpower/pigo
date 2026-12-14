@@ -392,7 +392,7 @@ func applyOverlays(providerID string, list []Model) []Model {
 		list = mergeOverlay(providerID, list, chatModels(saved))
 	}
 	list = mergeOverlay(providerID, list, userOverlay(providerID))
-	return list
+	return applyModelOverrides(providerID, list)
 }
 
 // modelsInOverlay keeps baseline rows whose id is in overlay.
