@@ -73,9 +73,9 @@ func TestCodemodeScriptCallsBash(t *testing.T) {
 		t.Fatalf("suggest %q err %v", out, isErr)
 	}
 	out, isErr = tool.Execute(ctx, map[string]any{
-		"code": `const row = await models.classify({provider:"x", id:"y"}, {}); return row.errorMessage;`,
+		"code": `await models.classify({provider:"x", id:"y"}, {});`,
 	})
-	if isErr || !strings.Contains(out, "not implemented") {
+	if !isErr || !strings.Contains(out, "unknown classifier x/y") {
 		t.Fatalf("classify %q err %v", out, isErr)
 	}
 	_, isErr = tool.Execute(ctx, map[string]any{"code": "   "})
@@ -138,6 +138,38 @@ func TestCodemodeModeOnKeepsOtherTools(t *testing.T) {
 	}
 	if !strings.Contains(bash.Description, "await tools.bash(args)") {
 		t.Fatalf("bash description %s", bash.Description)
+	}
+}
+
+func TestCodemodeAllToolsIgnoreInlineBudget(t *testing.T) {
+	ctx := context.Background()
+	zero := 0
+	e, err := New(ctx, Options{
+		Cwd:          t.TempDir(),
+		AgentDir:     t.TempDir(),
+		NoExtensions: true,
+		ToolAllow:    []string{"codemode", "bash", "read"},
+		Config: config.Config{Codemode: config.CodemodeSettings{
+			Mode:         "only",
+			InlineBudget: &zero,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	desc := findBuiltin(e, "codemode").Description()
+	if strings.Contains(desc, "await tools.bash") || !strings.Contains(desc, "ALL_TOOLS") {
+		t.Fatalf("description %s", desc)
+	}
+	out, isErr := findBuiltin(e, "codemode").Execute(ctx, map[string]any{
+		"code": `const read = ALL_TOOLS.find((tool) => tool.name === "read"); return ALL_TOOLS.map((tool) => tool.name).sort().join(",") + "\n" + (read ? read.description : "");`,
+	})
+	if isErr {
+		t.Fatal(out)
+	}
+	if !strings.Contains(out, "bash") || !strings.Contains(out, "read") || !strings.Contains(out, "Use read to examine files") {
+		t.Fatalf("all tools %s", out)
 	}
 }
 

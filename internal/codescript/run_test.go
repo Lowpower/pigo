@@ -260,12 +260,19 @@ func renderedText(raw string) string {
 
 func TestScriptModels(t *testing.T) {
 	res, err := Run(context.Background(), `
-		const bad = await models.classify({provider:"x", id:"y"}, {});
+		const missing = await models.getModelOfType("chat", "nope", "nope");
 		const imgs = await models.generateImages({provider:"x", id:"y"}, {});
-		const rows = await models.getAvailableOfType("chat", "local");
-		return bad.errorMessage === "not implemented" && imgs.stopReason === "error" && rows.length === 1 && rows[0].id === "m";
+		const rows = await models.getModelsOfType("chat", "local");
+		const avail = await models.getAvailableOfType("chat", "local");
+		return missing === null && imgs.stopReason === "error" && rows.length === 1 && rows[0].id === "m" && avail.length === 1 && avail[0].id === "m";
 	`, Env{
 		Models: func(typ, provider string) ([]ModelInfo, error) {
+			if typ != "chat" || provider != "local" {
+				return nil, nil
+			}
+			return []ModelInfo{{Type: "chat", Provider: "local", ID: "m", Name: "M", API: "openai", Input: []string{"text"}}}, nil
+		},
+		ModelsOfType: func(typ, provider string) ([]ModelInfo, error) {
 			if typ != "chat" || provider != "local" {
 				return nil, nil
 			}
@@ -322,5 +329,211 @@ func TestScriptSearchTools(t *testing.T) {
 	}
 	if res.Value != "read" {
 		t.Fatalf("found %q", res.Value)
+	}
+}
+
+func TestScriptAllToolsIncludesGuidelines(t *testing.T) {
+	res, err := Run(context.Background(), `
+		const read = ALL_TOOLS.find((tool) => tool.name === "read");
+		return ALL_TOOLS.map((tool) => tool.name).join(",") + "\n" + read.description;
+	`, Env{
+		Tools: []Tool{
+			{Name: "read", Description: "Read files", Guidelines: []string{"Use read to examine files instead of cat or sed."}},
+			{Name: "bash", Description: "shell"},
+			{Name: "codemode", Description: "scripts"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Value, "read") || !strings.Contains(res.Value, "bash") || strings.Contains(res.Value, "codemode") {
+		t.Fatalf("names %q", res.Value)
+	}
+	if !strings.Contains(res.Value, "Use read to examine files instead of cat or sed.") {
+		t.Fatalf("description %q", res.Value)
+	}
+}
+
+func TestScriptExitDropsTheReturnValue(t *testing.T) {
+	res, err := Run(context.Background(), `
+		await text("kept");
+		exit();
+		return "nope";
+	`, Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Value != "" || len(res.Texts) != 1 || res.Texts[0] != "kept" {
+		t.Fatalf("%#v", res)
+	}
+	caught, err := Run(context.Background(), `
+		try { await exit(); } catch (e) {}
+		return "later";
+	`, Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caught.Value != "" {
+		t.Fatalf("caught value %q", caught.Value)
+	}
+}
+
+func TestScriptClassifyUnknownDoesNotCall(t *testing.T) {
+	var calls int
+	_, err := Run(context.Background(), `await models.classify({provider:"x", id:"y"}, {});`, Env{
+		ModelOfType: func(string, string, string) (ModelInfo, bool, error) {
+			return ModelInfo{}, false, nil
+		},
+		Classify: func(context.Context, map[string]any) map[string]any {
+			calls++
+			return map[string]any{"stopReason": "stop"}
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "unknown classifier x/y") || calls != 0 {
+		t.Fatalf("err %v calls %d", err, calls)
+	}
+	_, err = Run(context.Background(), `await models.classify({}, {});`, Env{
+		ModelOfType: func(string, string, string) (ModelInfo, bool, error) {
+			return ModelInfo{}, true, nil
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "provider and id") {
+		t.Fatalf("missing model: %v", err)
+	}
+}
+
+func TestScriptClassifyReturnsProviderError(t *testing.T) {
+	var got map[string]any
+	res, err := Run(context.Background(), `
+		const row = await models.classify({provider:"p", id:"m"}, {
+			state: {text: "hi"},
+			questions: {q: {type: "bool"}},
+			images: [{data: "abc", mimeType: "image/png"}]
+		});
+		return row.stopReason + ":" + row.errorMessage;
+	`, Env{
+		ModelOfType: func(typ, provider, id string) (ModelInfo, bool, error) {
+			return ModelInfo{Type: typ, Provider: provider, ID: id}, true, nil
+		},
+		Classify: func(_ context.Context, args map[string]any) map[string]any {
+			got = args
+			return map[string]any{"stopReason": "error", "errorMessage": "no API key", "usage": map[string]any{
+				"input": 2, "output": 0, "totalTokens": 2, "cost": map[string]any{"total": 0.25},
+			}}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Value != "error:no API key" {
+		t.Fatalf("value %q", res.Value)
+	}
+	state, _ := got["state"].(map[string]any)
+	images, _ := got["images"].([]any)
+	if got["provider"] != "p" || got["id"] != "m" || state["text"] != "hi" || len(images) != 1 {
+		t.Fatalf("args %#v", got)
+	}
+	if res.Usage == nil || res.Usage.Input != 2 || res.Usage.Cost.Total != 0.25 {
+		t.Fatalf("usage %+v", res.Usage)
+	}
+}
+
+func TestScriptClassifySumsUsage(t *testing.T) {
+	res, err := Run(context.Background(), `
+		await models.classify({provider:"p", id:"m"}, {});
+		await models.classify({provider:"p", id:"m"}, {});
+		return "ok";
+	`, Env{
+		ModelOfType: func(typ, provider, id string) (ModelInfo, bool, error) {
+			return ModelInfo{Type: typ, Provider: provider, ID: id}, true, nil
+		},
+		Classify: func(context.Context, map[string]any) map[string]any {
+			return map[string]any{
+				"stopReason": "stop",
+				"usage": map[string]any{
+					"input": 2, "output": 1, "totalTokens": 3, "cost": map[string]any{"total": 0.5},
+				},
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Value != "ok" || res.Usage == nil || res.Usage.Input != 4 || res.Usage.Output != 2 || res.Usage.Cost.Total != 1 {
+		t.Fatalf("value %q usage %+v", res.Value, res.Usage)
+	}
+}
+
+func TestScriptModelCallsShareFourSlots(t *testing.T) {
+	var mu sync.Mutex
+	var current, maxSeen int
+	entered := make(chan struct{}, 8)
+	block := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(block) }) }
+	defer release()
+	call := func(context.Context, map[string]any) map[string]any {
+		mu.Lock()
+		current++
+		if current > maxSeen {
+			maxSeen = current
+		}
+		mu.Unlock()
+		entered <- struct{}{}
+		<-block
+		mu.Lock()
+		current--
+		mu.Unlock()
+		return map[string]any{"stopReason": "stop"}
+	}
+	done := make(chan struct{})
+	var res Result
+	var err error
+	go func() {
+		defer close(done)
+		res, err = Run(context.Background(), `
+			await Promise.all([
+				models.generateImages({provider:"p", id:"i"}, {}),
+				models.generateImages({provider:"p", id:"i"}, {}),
+				models.generateImages({provider:"p", id:"i"}, {}),
+				models.generateImages({provider:"p", id:"i"}, {}),
+				models.classify({provider:"p", id:"c"}, {})
+			]);
+			return "done";
+		`, Env{
+			ModelOfType: func(typ, provider, id string) (ModelInfo, bool, error) {
+				return ModelInfo{Type: typ, Provider: provider, ID: id}, true, nil
+			},
+			Classify:       call,
+			GenerateImages: call,
+		})
+	}()
+	for i := 0; i < 4; i++ {
+		select {
+		case <-entered:
+		case <-done:
+			t.Fatalf("script ended early: %v", err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for in-flight calls")
+		}
+	}
+	select {
+	case <-entered:
+		t.Fatal("a fifth model call started while four were in flight")
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("queued model call did not start")
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("script did not finish")
+	}
+	if err != nil || res.Value != "done" || maxSeen > 4 {
+		t.Fatalf("value %q err %v max %d", res.Value, err, maxSeen)
 	}
 }

@@ -73,7 +73,17 @@ func (e *Engine) openAIUsesOAuth() bool {
 	return ok && cred.Type == auth.TypeOAuth
 }
 
-func (e *Engine) doHostClassify(args map[string]any) map[string]any {
+func (e *Engine) doHostClassify(ctx context.Context, args map[string]any) map[string]any {
+	return e.classifyCall(ctx, args, true)
+}
+
+// classifyCall runs one classifier request. record writes usage onto the
+// session. Script calls pass false and attach the summed usage to the
+// codemode tool result instead, so the session cost is counted once.
+func (e *Engine) classifyCall(ctx context.Context, args map[string]any, record bool) map[string]any {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	provider, id := classifyTarget(args)
 	if e.disableLlama && provider == llama.ProviderID {
 		return classifyMap(ai.ClassifyResult{
@@ -115,13 +125,13 @@ func (e *Engine) doHostClassify(args map[string]any) map[string]any {
 			})
 		}
 	}
-	res := ai.Classify(context.Background(), model, ai.ClassifyContext{
+	res := ai.Classify(ctx, model, ai.ClassifyContext{
 		State:       asStringMap(args["state"]),
 		Questions:   asStringMap(args["questions"]),
 		Images:      images,
 		Temperature: argFloat(args, "temperature"),
 	}, cfg)
-	if e.Opts.Session != nil && res.Usage != nil {
+	if record && e.Opts.Session != nil && res.Usage != nil {
 		_, _ = e.Opts.Session.AppendUsage("classify", res.Provider, res.Model, *res.Usage, "")
 	}
 	return classifyMap(res)
