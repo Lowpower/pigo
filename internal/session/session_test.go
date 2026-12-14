@@ -11,6 +11,21 @@ import (
 	"testing"
 )
 
+func TestValidateSessionID(t *testing.T) {
+	const want = "Session id must be non-empty, contain only alphanumeric characters, '-', '_', and '.', and start and end with an alphanumeric character"
+	for _, id := range []string{"a", "A1", "a.b", "a_b", "a-b"} {
+		if err := ValidateSessionID(id); err != nil {
+			t.Fatalf("%q: %v", id, err)
+		}
+	}
+	for _, id := range []string{"", "bad id", ".foo", "a.", "-a", "a-"} {
+		err := ValidateSessionID(id)
+		if err == nil || err.Error() != want {
+			t.Fatalf("%q: %v", id, err)
+		}
+	}
+}
+
 func TestSessionDirOverride(t *testing.T) {
 	agent := t.TempDir()
 	cwd := t.TempDir()

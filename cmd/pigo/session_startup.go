@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -39,6 +40,18 @@ type startupPick struct {
 
 func selectStartupSession(in io.Reader, out, errOut io.Writer, f cliFlags, launch, agentDir, sessionDir, mode string) (startupPick, error) {
 	pick := startupPick{cwd: launch}
+	if err := validateStartupFlags(f); err != nil {
+		return pick, err
+	}
+	if f.fork != "" && f.sessionID != "" {
+		_, err := session.FindExactIDAt(launch, agentDir, f.sessionID, sessionDir)
+		if err == nil {
+			return pick, fmt.Errorf("Session already exists with id '%s'", f.sessionID) //nolint:revive,staticcheck // pi CLI text
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return pick, err
+		}
+	}
 	var sess *session.Manager
 	var err error
 	switch {
@@ -47,9 +60,9 @@ func selectStartupSession(in io.Reader, out, errOut io.Writer, f cliFlags, launc
 			sess = session.InMemory(launch, f.sessionID)
 		}
 	case f.fork != "":
-		sess, err = startupFromArg(in, out, errOut, launch, agentDir, f.fork, sessionDir, true)
+		sess, err = startupFromArg(in, out, errOut, launch, agentDir, f.fork, sessionDir, true, f.sessionID)
 	case f.sessionPath != "":
-		sess, err = startupFromArg(in, out, errOut, launch, agentDir, f.sessionPath, sessionDir, false)
+		sess, err = startupFromArg(in, out, errOut, launch, agentDir, f.sessionPath, sessionDir, false, "")
 	case f.sessionID != "":
 		sess, err = session.FindExactIDAt(launch, agentDir, f.sessionID, sessionDir)
 		if err != nil {
@@ -92,10 +105,51 @@ func selectStartupSession(in io.Reader, out, errOut io.Writer, f cliFlags, launc
 	return pick, nil
 }
 
+func validateStartupFlags(f cliFlags) error {
+	if f.fork != "" {
+		var conflicts []string
+		if f.sessionPath != "" {
+			conflicts = append(conflicts, "--session")
+		}
+		if f.continueSession {
+			conflicts = append(conflicts, "--continue")
+		}
+		if f.resume {
+			conflicts = append(conflicts, "--resume")
+		}
+		if f.noSession {
+			conflicts = append(conflicts, "--no-session")
+		}
+		if len(conflicts) > 0 {
+			return fmt.Errorf("--fork cannot be combined with %s", strings.Join(conflicts, ", "))
+		}
+	}
+	if f.sessionID != "" {
+		var conflicts []string
+		if f.sessionPath != "" {
+			conflicts = append(conflicts, "--session")
+		}
+		if f.continueSession {
+			conflicts = append(conflicts, "--continue")
+		}
+		if f.resume {
+			conflicts = append(conflicts, "--resume")
+		}
+		if len(conflicts) > 0 {
+			return fmt.Errorf("--session-id cannot be combined with %s", strings.Join(conflicts, ", "))
+		}
+		if err := session.ValidateSessionID(f.sessionID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // startupFromArg resolves a --session or --fork argument.
 // mustFork copies the match into launch. --session opens a local path or id,
 // and asks before forking a session that lives in another project.
-func startupFromArg(in io.Reader, out, errOut io.Writer, launch, agentDir, arg, sessionDir string, mustFork bool) (*session.Manager, error) {
+// forkID is the new session id when mustFork is set; otherwise it is ignored.
+func startupFromArg(in io.Reader, out, errOut io.Writer, launch, agentDir, arg, sessionDir string, mustFork bool, forkID string) (*session.Manager, error) {
 	resolved, err := session.ResolveArg(launch, agentDir, arg, sessionDir)
 	if err != nil {
 		return nil, err
@@ -115,10 +169,10 @@ func startupFromArg(in io.Reader, out, errOut io.Writer, launch, agentDir, arg, 
 				return nil, errStartupAbort
 			}
 		}
-		return forkSessionFile(errOut, resolved.Path, launch, agentDir)
+		return forkSessionFile(errOut, resolved.Path, launch, agentDir, forkID)
 	default:
 		if mustFork {
-			return forkSessionFile(errOut, resolved.Path, launch, agentDir)
+			return forkSessionFile(errOut, resolved.Path, launch, agentDir, forkID)
 		}
 		opened, err := session.Open(resolved.Path)
 		if err != nil {
@@ -128,7 +182,7 @@ func startupFromArg(in io.Reader, out, errOut io.Writer, launch, agentDir, arg, 
 	}
 }
 
-func forkSessionFile(errOut io.Writer, path, cwd, agentDir string) (*session.Manager, error) {
+func forkSessionFile(errOut io.Writer, path, cwd, agentDir, id string) (*session.Manager, error) {
 	src, err := session.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("fork: %w", err)
@@ -136,7 +190,7 @@ func forkSessionFile(errOut io.Writer, path, cwd, agentDir string) (*session.Man
 	if w := src.LoadWarningText(); w != "" {
 		fmt.Fprintf(errOut, "%s\n", w)
 	}
-	child, err := src.Fork(cwd, agentDir)
+	child, err := src.ForkWithID(cwd, agentDir, id)
 	if err != nil {
 		return nil, fmt.Errorf("fork session: %w", err)
 	}
