@@ -798,9 +798,9 @@ func TestDefaultLoadsBuiltinTools(t *testing.T) {
 	}
 	defer e.Close()
 	got := enabledNames(e)
-	want := []string{"read", "write", "edit", "bash"}
+	want := []string{"read", "bash", "edit", "write"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("enabled=%v, want default read/write/edit/bash", got)
+		t.Fatalf("enabled=%v, want default read/bash/edit/write", got)
 	}
 	if !strings.Contains(strings.Join(toolNames(e), ","), "grep") {
 		t.Fatalf("registry = %v, builtins should stay registered", toolNames(e))

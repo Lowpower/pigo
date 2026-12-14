@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -214,4 +215,91 @@ func TestCompactionSystemMessageRoundTrip(t *testing.T) {
 	if got.Sections[prompt.SectionPreamble] != "snap" || len(got.Tools) != 1 {
 		t.Fatalf("replay=%+v", got)
 	}
+}
+
+func TestDiffSystemSchemaChangeKeepsPlace(t *testing.T) {
+	prev := ReplayResult{
+		Declared: true,
+		Sections: map[string]string{prompt.SectionPreamble: "base"},
+		Tools: []ai.Tool{
+			{Name: "read", Description: "r"},
+			{Name: "write", Description: "w"},
+		},
+	}
+	next := []ai.Tool{
+		{Name: "read", Description: "r"},
+		{Name: "write", Description: "w2"},
+	}
+	patch := DiffSystem(prev, prev.Sections, next)
+	if patch == nil || len(patch.ToolsRemoved) != 0 || len(patch.ToolsAdded) != 1 || patch.ToolsAdded[0].Name != "write" || patch.ToolsAdded[0].Description != "w2" {
+		t.Fatalf("patch=%+v", patch)
+	}
+}
+
+func TestDiffSystemReordersWithOnePatch(t *testing.T) {
+	m := New(t.TempDir(), t.TempDir())
+	sections := map[string]string{prompt.SectionPreamble: "base"}
+	old := []ai.Tool{
+		{Name: "read", Description: "r"},
+		{Name: "write", Description: "w"},
+		{Name: "edit", Description: "e"},
+		{Name: "bash", Description: "b"},
+		{Name: "custom", Description: "c"},
+	}
+	if _, err := m.AppendMessage("system", DeclareSystem(sections, old)); err != nil {
+		t.Fatal(err)
+	}
+	branch := m.GetBranch("")
+	first := append(json.RawMessage(nil), branch[0].Message...)
+
+	next := []ai.Tool{
+		{Name: "read", Description: "r"},
+		{Name: "bash", Description: "b"},
+		{Name: "edit", Description: "e"},
+		{Name: "write", Description: "w"},
+		{Name: "custom", Description: "c"},
+	}
+	patch := DiffSystem(ReplaySystem(branch), sections, next)
+	if patch == nil {
+		t.Fatal("expected a reorder patch")
+	}
+	if got := refNames(patch.ToolsRemoved); got != "write,edit,bash,custom" {
+		t.Fatalf("removed=%s", got)
+	}
+	if got := joinedToolNames(patch.ToolsAdded); got != "bash,edit,write,custom" {
+		t.Fatalf("added=%s", got)
+	}
+	if _, err := m.AppendMessage("system", *patch); err != nil {
+		t.Fatal(err)
+	}
+	branch = m.GetBranch("")
+	if len(branch) != 2 {
+		t.Fatalf("entries=%d", len(branch))
+	}
+	if !bytes.Equal(branch[0].Message, first) {
+		t.Fatal("history line rewritten")
+	}
+	got := ReplaySystem(branch)
+	if joinedToolNames(got.Tools) != "read,bash,edit,write,custom" {
+		t.Fatalf("replay=%v", got.Tools)
+	}
+	if again := DiffSystem(got, sections, next); again != nil {
+		t.Fatalf("second diff=%+v", again)
+	}
+}
+
+func joinedToolNames(tools []ai.Tool) string {
+	names := make([]string, len(tools))
+	for i, tool := range tools {
+		names[i] = tool.Name
+	}
+	return strings.Join(names, ",")
+}
+
+func refNames(refs []ToolRef) string {
+	names := make([]string, len(refs))
+	for i, ref := range refs {
+		names[i] = ref.Name
+	}
+	return strings.Join(names, ",")
 }

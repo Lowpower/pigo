@@ -447,6 +447,20 @@ func TestBashTruncatesLongOutput(t *testing.T) {
 	}
 }
 
+func TestBuiltinRegistryOrder(t *testing.T) {
+	var got []string
+	for _, tl := range Default().List() {
+		got = append(got, tl.Name())
+	}
+	want := []string{"read", "bash", "edit", "write", "grep", "find", "ls"}
+	if runtime.GOOS == "windows" {
+		want = []string{"read", "bash", "powershell", "edit", "write", "grep", "find", "ls"}
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+}
+
 func TestSchemasAndRegistry(t *testing.T) {
 	reg := Default()
 	names := map[string]bool{}
