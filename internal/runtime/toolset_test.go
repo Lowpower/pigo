@@ -17,7 +17,7 @@ func TestToolModifiersAdjustDefault(t *testing.T) {
 		NoExtensions: true,
 		ToolAllow:    []string{"+codemode", "-write"},
 	})
-	if strings.Join(enabledNames(e), ",") != "read,edit,bash,codemode" {
+	if strings.Join(enabledNames(e), ",") != "read,bash,edit,codemode" {
 		t.Fatalf("enabled=%v", enabledNames(e))
 	}
 	if !strings.Contains(strings.Join(toolNames(e), ","), "write") {
@@ -65,7 +65,7 @@ func TestReloadEnablesNewToolsAndKeepsSessionChoices(t *testing.T) {
 	if err := e.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(enabledNames(e), ",") != "read,edit,bash,grep" {
+	if strings.Join(enabledNames(e), ",") != "read,bash,edit,grep" {
 		t.Fatalf("enabled=%v", enabledNames(e))
 	}
 }
@@ -84,7 +84,7 @@ func TestReloadKeepsToolsRemovedFromSettings(t *testing.T) {
 	if err := e.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(enabledNames(e), ",") != "read,write,edit,bash,grep" {
+	if strings.Join(enabledNames(e), ",") != "read,bash,edit,write,grep" {
 		t.Fatalf("enabled=%v", enabledNames(e))
 	}
 }
@@ -162,7 +162,7 @@ func TestDefaultSelectionKeepsExtensionTools(t *testing.T) {
 		fnTool{name: "custom", schema: objectSchema()},
 	)...)}
 	e.installActiveTools(e.selectedActiveNames())
-	if strings.Join(enabledNames(e), ",") != "read,write,edit,bash,custom" {
+	if strings.Join(enabledNames(e), ",") != "read,bash,edit,write,custom" {
 		t.Fatalf("enabled=%v", enabledNames(e))
 	}
 }

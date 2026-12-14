@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -141,6 +142,9 @@ func PreamblePatch(text string) SystemMessage {
 }
 
 // DiffSystem returns a patch from prev to sections/tools, or nil when nothing changed.
+// An equal name sequence only upserts tools whose schema changed, so they keep
+// their place. A different sequence removes the suffix after the common prefix
+// and adds that suffix back in the new order, in the same message.
 func DiffSystem(prev ReplayResult, sections map[string]string, tools []ai.Tool) *SystemMessage {
 	obj := &sectionObject{}
 	changed := false
@@ -160,33 +164,35 @@ func DiffSystem(prev ReplayResult, sections map[string]string, tools []ai.Tool) 
 			changed = true
 		}
 	}
-	prevTools := map[string]ai.Tool{}
-	var prevOrder []string
-	for _, t := range prev.Tools {
-		if _, ok := prevTools[t.Name]; !ok {
-			prevOrder = append(prevOrder, t.Name)
-		}
-		prevTools[t.Name] = t
-	}
-	nextTools := map[string]ai.Tool{}
-	for _, t := range tools {
-		nextTools[t.Name] = t
-	}
+	prevOrder, prevTools := canonicalTools(prev.Tools)
+	nextOrder, nextTools := canonicalTools(tools)
 	var removed []ToolRef
-	for _, name := range prevOrder {
-		if _, ok := nextTools[name]; !ok {
+	var added []ai.Tool
+	if slices.Equal(prevOrder, nextOrder) {
+		for _, name := range nextOrder {
+			t := nextTools[name]
+			old, ok := prevTools[name]
+			if !ok || !toolEqual(old, t) {
+				added = append(added, t)
+			}
+		}
+	} else {
+		prefix := 0
+		for prefix < len(prevOrder) && prefix < len(nextOrder) && prevOrder[prefix] == nextOrder[prefix] {
+			prefix++
+		}
+		for _, name := range prevOrder[prefix:] {
 			removed = append(removed, ToolRef{Name: name})
 		}
-	}
-	var added []ai.Tool
-	seen := map[string]bool{}
-	for _, t := range tools {
-		if seen[t.Name] {
-			continue
-		}
-		seen[t.Name] = true
-		old, ok := prevTools[t.Name]
-		if !ok || !toolEqual(old, t) {
+		for i, name := range nextOrder {
+			t := nextTools[name]
+			if i < prefix {
+				old, ok := prevTools[name]
+				if !ok || !toolEqual(old, t) {
+					added = append(added, t)
+				}
+				continue
+			}
 			added = append(added, t)
 		}
 	}
@@ -404,6 +410,20 @@ func sectionNames(prev, next map[string]string) []string {
 		add(name)
 	}
 	return names
+}
+
+// canonicalTools keeps the first occurrence of each name, in that order.
+func canonicalTools(tools []ai.Tool) ([]string, map[string]ai.Tool) {
+	order := make([]string, 0, len(tools))
+	byName := make(map[string]ai.Tool, len(tools))
+	for _, t := range tools {
+		if _, ok := byName[t.Name]; ok {
+			continue
+		}
+		order = append(order, t.Name)
+		byName[t.Name] = t
+	}
+	return order, byName
 }
 
 func toolEqual(a, b ai.Tool) bool {

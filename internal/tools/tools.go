@@ -73,18 +73,23 @@ func Default() *Registry {
 }
 
 // NewBuiltins builds the built-in tool set with runtime options.
+// Order matches pi v1.3.0 allToolNames: read, bash, powershell, edit, write,
+// grep, find, ls. powershell is absent outside Windows, and the rest keep
+// this relative order.
 func NewBuiltins(opt Options) *Registry {
 	r := useRunner(opt.Runner)
 	ts := []Tool{
 		readTool{autoResize: opt.AutoResize, resize: opt.ImageResize, cwd: opt.Cwd, imageCapable: opt.ImageCapable, fs: r},
-		writeTool{cwd: opt.Cwd, fs: r},
-		editTool{cwd: opt.Cwd, fs: r},
 		bashTool{prefix: opt.ShellPrefix, cwd: opt.Cwd, env: opt.Env, envFn: opt.EnvFn, fs: r},
+	}
+	ts = append(ts, extraPlatformTools(opt)...)
+	ts = append(ts,
+		editTool{cwd: opt.Cwd, fs: r},
+		writeTool{cwd: opt.Cwd, fs: r},
 		grepTool{cwd: opt.Cwd, fs: r},
 		findTool{cwd: opt.Cwd, fs: r},
 		listTool{cwd: opt.Cwd, fs: r},
-	}
-	ts = append(ts, extraPlatformTools(opt)...)
+	)
 	return NewRegistry(ts...)
 }
 
