@@ -123,15 +123,15 @@ func buildTree(entries []Entry) []TreeNode {
 // CreateBranchedSession writes a new session file containing only the path from
 // root to leafID.
 func (m *Manager) CreateBranchedSession(leafID, cwd, agentDir string) (*Manager, error) {
-	return m.branchSession(leafID, cwd, agentDir, m.dir)
+	return m.branchSession(leafID, cwd, agentDir, m.dir, "")
 }
 
-func (m *Manager) branchSession(leafID, cwd, agentDir, sessionDir string) (*Manager, error) {
+func (m *Manager) branchSession(leafID, cwd, agentDir, sessionDir, id string) (*Manager, error) {
 	path := m.GetBranch(leafID)
 	if len(path) == 0 {
 		return nil, fmt.Errorf("entry %s not found", leafID)
 	}
-	child := NewAt(cwd, agentDir, sessionDir)
+	child := NewWithID(cwd, agentDir, id, sessionDir)
 	child.header.ParentSession = m.file
 	copied := make([]*Entry, 0, len(path))
 	replacement := map[string]string{}

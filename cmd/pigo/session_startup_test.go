@@ -86,6 +86,162 @@ func TestAbsFromLaunchKeepsPackageSpecs(t *testing.T) {
 	}
 }
 
+func TestStartupFlagConflicts(t *testing.T) {
+	agent := t.TempDir()
+	here := t.TempDir()
+	cases := []struct {
+		name string
+		f    cliFlags
+		want string
+	}{
+		{
+			name: "fork and session",
+			f:    cliFlags{fork: "src", sessionPath: "other"},
+			want: "--fork cannot be combined with --session",
+		},
+		{
+			name: "fork continue and no-session",
+			f:    cliFlags{fork: "src", continueSession: true, noSession: true},
+			want: "--fork cannot be combined with --continue, --no-session",
+		},
+		{
+			name: "fork conflict wins over session-id",
+			f:    cliFlags{fork: "src", sessionPath: "other", sessionID: "bad id", continueSession: true, resume: true, noSession: true},
+			want: "--fork cannot be combined with --session, --continue, --resume, --no-session",
+		},
+		{
+			name: "session-id and resume",
+			f:    cliFlags{sessionID: "new-id", resume: true},
+			want: "--session-id cannot be combined with --resume",
+		},
+		{
+			name: "session-id session and continue",
+			f:    cliFlags{sessionID: "new-id", sessionPath: "x", continueSession: true},
+			want: "--session-id cannot be combined with --session, --continue",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := selectStartupSession(strings.NewReader(""), ioDiscard(), ioDiscard(), tc.f, here, agent, "", "text")
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+}
+
+func TestStartupRejectsInvalidSessionID(t *testing.T) {
+	const want = "Session id must be non-empty, contain only alphanumeric characters, '-', '_', and '.', and start and end with an alphanumeric character"
+	cases := []struct {
+		name string
+		f    func(srcID string) cliFlags
+	}{
+		{name: "session-id space", f: func(string) cliFlags { return cliFlags{sessionID: "bad id"} }},
+		{name: "session-id leading dot", f: func(string) cliFlags { return cliFlags{sessionID: ".foo"} }},
+		{name: "fork and space", f: func(srcID string) cliFlags { return cliFlags{fork: srcID, sessionID: "bad id"} }},
+		{name: "fork and leading dot", f: func(srcID string) cliFlags { return cliFlags{fork: srcID, sessionID: ".foo"} }},
+		{name: "no-session and space", f: func(string) cliFlags { return cliFlags{noSession: true, sessionID: "bad id"} }},
+		{name: "no-session and leading dot", f: func(string) cliFlags { return cliFlags{noSession: true, sessionID: ".foo"} }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			agent := t.TempDir()
+			here := t.TempDir()
+			src := flushStartupSession(t, here, agent, "fork-source")
+			before, err := os.ReadFile(src.File())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = selectStartupSession(strings.NewReader(""), ioDiscard(), ioDiscard(), tc.f(src.ID()), here, agent, "", "text")
+			if err == nil || err.Error() != want {
+				t.Fatalf("err = %v", err)
+			}
+			paths, err := session.List(here, agent)
+			if err != nil || len(paths) != 1 {
+				t.Fatalf("sessions = %v %v", paths, err)
+			}
+			after, err := os.ReadFile(src.File())
+			if err != nil || string(after) != string(before) {
+				t.Fatal("source session changed")
+			}
+		})
+	}
+}
+
+func TestStartupForkUsesSessionID(t *testing.T) {
+	agent := t.TempDir()
+	here := t.TempDir()
+	src := flushStartupSession(t, here, agent, "local-source")
+	pick, err := selectStartupSession(strings.NewReader(""), ioDiscard(), ioDiscard(), cliFlags{fork: src.ID(), sessionID: "forked-id"}, here, agent, "", "text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pick.sess.ID() != "forked-id" || pick.sess.ParentSession() != src.File() {
+		t.Fatalf("fork id = %s parent = %s", pick.sess.ID(), pick.sess.ParentSession())
+	}
+	if !strings.HasSuffix(filepath.Base(pick.sess.File()), "_forked-id.jsonl") {
+		t.Fatalf("file = %s", pick.sess.File())
+	}
+	opened, err := session.Open(pick.sess.File())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened.ID() != "forked-id" || opened.ParentSession() != src.File() {
+		t.Fatalf("reopen id = %s parent = %s", opened.ID(), opened.ParentSession())
+	}
+}
+
+func TestStartupForkSessionIDAlreadyExists(t *testing.T) {
+	agent := t.TempDir()
+	here := t.TempDir()
+	src := flushStartupSession(t, here, agent, "source-id")
+	taken := flushStartupSession(t, here, agent, "taken-id")
+	beforeSrc, err := os.ReadFile(src.File())
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeTaken, err := os.ReadFile(taken.File())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = selectStartupSession(strings.NewReader(""), ioDiscard(), ioDiscard(), cliFlags{fork: src.ID(), sessionID: "taken-id"}, here, agent, "", "text")
+	if err == nil || err.Error() != "Session already exists with id 'taken-id'" {
+		t.Fatalf("err = %v", err)
+	}
+	_, err = selectStartupSession(strings.NewReader(""), ioDiscard(), ioDiscard(), cliFlags{fork: "missing-source", sessionID: "taken-id"}, here, agent, "", "text")
+	if err == nil || err.Error() != "Session already exists with id 'taken-id'" {
+		t.Fatalf("missing source err = %v", err)
+	}
+	afterSrc, err := os.ReadFile(src.File())
+	if err != nil || string(afterSrc) != string(beforeSrc) {
+		t.Fatal("source session changed")
+	}
+	afterTaken, err := os.ReadFile(taken.File())
+	if err != nil || string(afterTaken) != string(beforeTaken) {
+		t.Fatal("existing session changed")
+	}
+	paths, err := session.List(here, agent)
+	if err != nil || len(paths) != 2 {
+		t.Fatalf("sessions = %v %v", paths, err)
+	}
+}
+
+func TestStartupNoSessionKeepsSessionID(t *testing.T) {
+	agent := t.TempDir()
+	here := t.TempDir()
+	pick, err := selectStartupSession(strings.NewReader(""), ioDiscard(), ioDiscard(), cliFlags{noSession: true, sessionID: "mem-id"}, here, agent, "", "text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pick.sess == nil || pick.sess.ID() != "mem-id" || pick.sess.Persisting() {
+		t.Fatalf("session = %+v", pick.sess)
+	}
+	paths, err := session.List(here, agent)
+	if err != nil || len(paths) != 0 {
+		t.Fatalf("sessions = %v %v", paths, err)
+	}
+}
+
 func TestStartupForkLocalCopies(t *testing.T) {
 	agent := t.TempDir()
 	here := t.TempDir()

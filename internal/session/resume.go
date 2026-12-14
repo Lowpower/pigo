@@ -137,17 +137,28 @@ func listDirJSONL(dir string) ([]string, error) {
 // Fork duplicates the current branch into a new session file (/clone:
 // CreateBranchedSession at the current leaf). parentSession is the source path.
 func (m *Manager) Fork(cwd, agentDir string) (*Manager, error) {
+	return m.ForkWithID(cwd, agentDir, "")
+}
+
+// ForkWithID is Fork with a caller-supplied session id.
+// An empty id allocates a new one. A non-empty id must pass ValidateSessionID.
+func (m *Manager) ForkWithID(cwd, agentDir, id string) (*Manager, error) {
+	if id != "" {
+		if err := ValidateSessionID(id); err != nil {
+			return nil, err
+		}
+	}
 	leaf := m.leafID
 	if leaf == "" && len(m.entries) > 0 {
 		leaf = m.entries[len(m.entries)-1].ID
 	}
 	storage := m.forkStorageDir(agentDir)
 	if leaf == "" {
-		child := NewAt(cwd, agentDir, storage)
+		child := NewWithID(cwd, agentDir, id, storage)
 		child.header.ParentSession = m.file
 		return child, nil
 	}
-	return m.branchSession(leaf, cwd, agentDir, storage)
+	return m.branchSession(leaf, cwd, agentDir, storage, id)
 }
 
 // CompactionMeta is optional compaction JSONL fields.

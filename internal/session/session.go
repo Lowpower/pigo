@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -120,6 +122,17 @@ func New(cwd, agentDir string) *Manager {
 		file:     filepath.Join(dir, fmt.Sprintf("%s_%s.jsonl", fileTimestamp(ts), id)),
 		persist:  true,
 	}
+}
+
+// sessionIDPattern matches pi v1.3.0 assertValidSessionId.
+var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$`)
+
+// ValidateSessionID reports whether id can be used as a session file id.
+func ValidateSessionID(id string) error {
+	if sessionIDPattern.MatchString(id) {
+		return nil
+	}
+	return errors.New("Session id must be non-empty, contain only alphanumeric characters, '-', '_', and '.', and start and end with an alphanumeric character") //nolint:revive,staticcheck // pi CLI text
 }
 
 // NewWithID starts a session with a caller-supplied id.
