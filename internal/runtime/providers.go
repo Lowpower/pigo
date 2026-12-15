@@ -378,10 +378,35 @@ func (e *Engine) bindStream(provider string) ai.StreamFn {
 	if fn != nil {
 		return e.gatedStream(fn)
 	}
-	if sf := boundStream(e.Opts.AgentDir, provider, e.Opts.Config.Transport); sf != nil {
+	transport := e.Opts.Config.Transport
+	if sf := boundStream(e.Opts.AgentDir, provider, transport); sf != nil {
+		e.mu.Lock()
+		e.boundTransport = transport
+		e.mu.Unlock()
 		return e.gatedStream(sf)
 	}
 	return e.gatedStream(nil)
+}
+
+// RebindStream rebuilds the current provider stream so a changed transport
+// is used on the next request.
+func (e *Engine) RebindStream() {
+	if e == nil {
+		return
+	}
+	if fn := e.bindStream(e.activeProvider()); fn != nil {
+		e.assignBaseStream(fn)
+	}
+}
+
+// BoundTransport is the transport string captured by the current provider stream.
+func (e *Engine) BoundTransport() string {
+	if e == nil {
+		return ""
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.boundTransport
 }
 
 func (e *Engine) gatedStream(fn ai.StreamFn) ai.StreamFn {

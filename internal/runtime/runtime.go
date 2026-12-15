@@ -177,8 +177,10 @@ type Engine struct {
 	pendingFailed      *ai.AssistantMessage
 	routerOn           bool
 	baseStream         ai.StreamFn
-	stopAfterTools     bool
-	overflowAttempted  bool
+	// boundTransport is the transport string captured by the current provider stream.
+	boundTransport    string
+	stopAfterTools    bool
+	overflowAttempted bool
 	// preambleAnchor is the built preamble last compared against the session.
 	// While it is unchanged, a forced preamble in the session stays in place.
 	preambleAnchor string

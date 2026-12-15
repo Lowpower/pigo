@@ -1061,6 +1061,16 @@ func mergeSaveMap(existing map[string]any, cfg Config) {
 	if cfg.Transport != "" {
 		existing["transport"] = cfg.Transport
 	}
+	if cfg.HTTPIdleTimeoutMs != nil {
+		existing["httpIdleTimeoutMs"] = *cfg.HTTPIdleTimeoutMs
+	}
+	if cfg.ModelThinkingLevels != nil {
+		if len(cfg.ModelThinkingLevels) == 0 {
+			delete(existing, "modelThinkingLevels")
+		} else {
+			existing["modelThinkingLevels"] = cfg.ModelThinkingLevels
+		}
+	}
 	if validSessionShareDestination(cfg.SessionShareDestination) {
 		existing["sessionShareDestination"] = cfg.SessionShareDestination
 	}
