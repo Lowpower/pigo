@@ -26,6 +26,29 @@ func TestGrepFallsBackWithoutRipgrep(t *testing.T) {
 	}
 }
 
+func TestGrepWalkPathReportsLongLineNotice(t *testing.T) {
+	orig := lookRipgrep
+	lookRipgrep = func() (string, error) { return "", errors.New("missing") }
+	t.Cleanup(func() { lookRipgrep = orig })
+
+	dir := t.TempDir()
+	long := strings.Repeat("b", GrepMaxLineLength+100)
+	mustWrite(t, filepath.Join(dir, "c.txt"), "before\nneedle\n"+long+"\n")
+	out, isErr := grepTool{}.Execute(context.Background(), map[string]any{
+		"path": dir, "pattern": "needle", "literal": true, "context": 1,
+	})
+	if isErr {
+		t.Fatalf("grep error: %s", out)
+	}
+	if !strings.Contains(out, "... [truncated]") {
+		t.Fatalf("missing truncation marker: %s", out)
+	}
+	_, notice := splitToolNotice(out)
+	if notice != "Some lines truncated to 500 chars. Use read tool to see full lines" {
+		t.Fatalf("notice = %q", notice)
+	}
+}
+
 func TestGrepGlobAnyDepthWithoutRipgrep(t *testing.T) {
 	orig := lookRipgrep
 	lookRipgrep = func() (string, error) { return "", errors.New("missing") }

@@ -125,7 +125,11 @@ func TruncateHead(content string, maxLines, maxBytes int) Truncation {
 			FirstLineExceedsLimit: true, MaxLines: maxLines, MaxBytes: maxBytes,
 		}
 	}
-	output := make([]string, 0, maxLines)
+	capHint := maxLines
+	if capHint > len(lines) {
+		capHint = len(lines)
+	}
+	output := make([]string, 0, capHint)
 	outputBytes := 0
 	truncatedBy := "lines"
 	for i := 0; i < len(lines) && i < maxLines; i++ {
@@ -154,15 +158,41 @@ func TruncateHead(content string, maxLines, maxBytes int) Truncation {
 }
 
 // TruncateLine shortens a grep match line and appends a marker.
-func TruncateLine(line string, maxChars int) string {
+// The bool reports whether the line was shortened.
+func TruncateLine(line string, maxChars int) (string, bool) {
 	if maxChars <= 0 {
 		maxChars = GrepMaxLineLength
 	}
 	if len([]rune(line)) <= maxChars {
-		return line
+		return line, false
 	}
 	runes := []rune(line)
-	return string(runes[:maxChars]) + "... [truncated]"
+	return string(runes[:maxChars]) + "... [truncated]", true
+}
+
+// truncateHeadByBytes keeps the head of content up to DefaultMaxBytes.
+// Row count is already capped by the caller, so there is no line limit.
+// maxLines <= 0 falls back to DefaultMaxLines, so the cap is the line count plus one.
+func truncateHeadByBytes(content string) Truncation {
+	return TruncateHead(content, len(splitLinesForCounting(content))+1, DefaultMaxBytes)
+}
+
+// applyByteLimit truncates content with truncateHeadByBytes.
+// A first line longer than the byte cap is left unchanged and adds no byte notice.
+func applyByteLimit(content string, notices []string) (string, []string) {
+	tr := truncateHeadByBytes(content)
+	if tr.Truncated && !tr.FirstLineExceedsLimit {
+		return tr.Content, append(notices, FormatSize(DefaultMaxBytes)+" limit reached")
+	}
+	return content, notices
+}
+
+// appendLimitNotices writes one pi-style footer. Notices are joined with ". ".
+func appendLimitNotices(content string, notices []string) string {
+	if len(notices) == 0 {
+		return content
+	}
+	return content + "\n\n[" + strings.Join(notices, ". ") + "]"
 }
 
 func truncateStringToBytesFromEnd(s string, maxBytes int) string {

@@ -92,6 +92,7 @@ func (t grepTool) Execute(ctx context.Context, args map[string]any) (string, boo
 	var out strings.Builder
 	count := 0
 	truncated := false
+	linesTruncated := false
 
 	searchFile := func(path, rel string) bool {
 		data, readErr := r.ReadFile(path)
@@ -111,11 +112,19 @@ func (t grepTool) Execute(ctx context.Context, args map[string]any) (string, boo
 					if j == i {
 						sep = ":"
 					}
-					fmt.Fprintf(&out, "%s:%d%s%s\n", rel, j+1, sep, TruncateLine(lines[j], GrepMaxLineLength))
+					text, cut := TruncateLine(lines[j], GrepMaxLineLength)
+					if cut {
+						linesTruncated = true
+					}
+					fmt.Fprintf(&out, "%s:%d%s%s\n", rel, j+1, sep, text)
 				}
 				out.WriteString("--\n")
 			} else {
-				fmt.Fprintf(&out, "%s:%d:%s\n", rel, i+1, TruncateLine(line, GrepMaxLineLength))
+				text, cut := TruncateLine(line, GrepMaxLineLength)
+				if cut {
+					linesTruncated = true
+				}
+				fmt.Fprintf(&out, "%s:%d:%s\n", rel, i+1, text)
 			}
 			count++
 			if count >= limit {
@@ -140,6 +149,6 @@ func (t grepTool) Execute(ctx context.Context, args map[string]any) (string, boo
 		})
 	}
 
-	text, isErr, _ := finishGrepResult(p.Pattern, out.String(), count, truncated, limit)
+	text, isErr, _ := finishGrepResult(p.Pattern, out.String(), count, truncated, limit, linesTruncated)
 	return text, isErr
 }

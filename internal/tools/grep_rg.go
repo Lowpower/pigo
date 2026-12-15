@@ -111,15 +111,22 @@ func grepRipgrep(ctx context.Context, r Runner, rg, root string, isDir bool, p g
 	}
 
 	var b strings.Builder
+	linesTruncated := false
 	for _, m := range matches {
 		rel := grepDisplayPath(root, isDir, m.path)
 		if p.Context > 0 {
-			writeGrepContext(r, &b, m.path, rel, m.line, p.Context)
+			if writeGrepContext(r, &b, m.path, rel, m.line, p.Context) {
+				linesTruncated = true
+			}
 			continue
 		}
-		fmt.Fprintf(&b, "%s:%d:%s\n", rel, m.line, TruncateLine(m.text, GrepMaxLineLength))
+		text, cut := TruncateLine(m.text, GrepMaxLineLength)
+		if cut {
+			linesTruncated = true
+		}
+		fmt.Fprintf(&b, "%s:%d:%s\n", rel, m.line, text)
 	}
-	return finishGrepResult(p.Pattern, b.String(), len(matches), killed || len(matches) >= limit, limit)
+	return finishGrepResult(p.Pattern, b.String(), len(matches), killed || len(matches) >= limit, limit, linesTruncated)
 }
 
 func grepDisplayPath(root string, isDir bool, filePath string) string {
@@ -133,41 +140,48 @@ func grepDisplayPath(root string, isDir bool, filePath string) string {
 	return filepath.ToSlash(rel)
 }
 
-func writeGrepContext(r Runner, b *strings.Builder, path, rel string, lineNum, context int) {
+func writeGrepContext(r Runner, b *strings.Builder, path, rel string, lineNum, context int) bool {
 	data, err := r.ReadFile(path)
 	if err != nil || bytes.IndexByte(data, 0) >= 0 {
 		fmt.Fprintf(b, "%s:%d: (unable to read file)\n", rel, lineNum)
-		return
+		return false
 	}
 	lines := strings.Split(string(data), "\n")
 	i := lineNum - 1
 	if i < 0 || i >= len(lines) {
 		fmt.Fprintf(b, "%s:%d: (unable to read file)\n", rel, lineNum)
-		return
+		return false
 	}
 	lo := max(0, i-context)
 	hi := min(len(lines)-1, i+context)
+	linesTruncated := false
 	for j := lo; j <= hi; j++ {
 		sep := "-"
 		if j == i {
 			sep = ":"
 		}
-		fmt.Fprintf(b, "%s:%d%s%s\n", rel, j+1, sep, TruncateLine(lines[j], GrepMaxLineLength))
+		text, cut := TruncateLine(lines[j], GrepMaxLineLength)
+		if cut {
+			linesTruncated = true
+		}
+		fmt.Fprintf(b, "%s:%d%s%s\n", rel, j+1, sep, text)
 	}
 	b.WriteString("--\n")
+	return linesTruncated
 }
 
-func finishGrepResult(pattern, raw string, count int, truncated bool, limit int) (string, bool, bool) {
+func finishGrepResult(pattern, raw string, count int, truncated bool, limit int, linesTruncated bool) (string, bool, bool) {
 	if count == 0 {
 		return "No matches found for " + pattern, false, true
 	}
 	result := strings.TrimRight(raw, "\n")
+	var notices []string
 	if truncated {
-		result += fmt.Sprintf("\n[%d matches limit reached]", limit)
+		notices = append(notices, fmt.Sprintf("%d matches limit reached. Use limit=%d for more, or refine pattern", limit, limit*2))
 	}
-	tr := TruncateHead(result, DefaultMaxLines, DefaultMaxBytes)
-	if tr.Truncated && !tr.FirstLineExceedsLimit {
-		result = tr.Content + fmt.Sprintf("\n[truncated to %s]", FormatSize(DefaultMaxBytes))
+	result, notices = applyByteLimit(result, notices)
+	if linesTruncated {
+		notices = append(notices, fmt.Sprintf("Some lines truncated to %d chars. Use read tool to see full lines", GrepMaxLineLength))
 	}
-	return result, false, true
+	return appendLimitNotices(result, notices), false, true
 }

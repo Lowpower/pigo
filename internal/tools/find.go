@@ -71,12 +71,10 @@ func (t findTool) Execute(_ context.Context, args map[string]any) (string, bool)
 		return "No files matched " + p.Pattern, false
 	}
 	out := strings.Join(matches, "\n")
+	var notices []string
 	if truncated {
-		out += fmt.Sprintf("\n[%d results limit reached]", limit)
+		notices = append(notices, fmt.Sprintf("%d results limit reached. Use limit=%d for more, or refine pattern", limit, limit*2))
 	}
-	tr := TruncateHead(out, DefaultMaxLines, DefaultMaxBytes)
-	if tr.Truncated && !tr.FirstLineExceedsLimit {
-		out = tr.Content + fmt.Sprintf("\n[truncated to %s]", FormatSize(DefaultMaxBytes))
-	}
-	return out, false
+	out, notices = applyByteLimit(out, notices)
+	return appendLimitNotices(out, notices), false
 }
