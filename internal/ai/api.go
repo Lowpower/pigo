@@ -201,6 +201,13 @@ func SetHTTPIdleTimeout(d time.Duration) {
 	idleTimeout = d
 }
 
+// CurrentHTTPIdleTimeout is the process-wide limit from SetHTTPIdleTimeout.
+func CurrentHTTPIdleTimeout() time.Duration {
+	apiMu.Lock()
+	defer apiMu.Unlock()
+	return idleTimeout
+}
+
 func httpClient(cfg ClientConfig) *http.Client {
 	if cfg.HTTPClient != nil {
 		return cfg.HTTPClient

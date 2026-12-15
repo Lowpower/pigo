@@ -8,7 +8,11 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"time"
+
+	"github.com/Lowpower/pigo/internal/ai"
 	"github.com/Lowpower/pigo/internal/config"
+	"github.com/Lowpower/pigo/internal/runtime"
 	"github.com/Lowpower/pigo/internal/theme"
 )
 
@@ -226,13 +230,21 @@ func TestSettingsCyclesScrollbarAndAnthropicWarning(t *testing.T) {
 
 	m = send(m, tea.KeyMsg{Type: tea.KeyEsc})
 	m = submit(m, "/settings")
-	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("anthropic extra-usage")})
-	if !strings.Contains(m.View(), "true") {
-		t.Fatalf("expected default true:\n%s", m.View())
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("warnings")})
+	if !strings.Contains(m.View(), "→ Warnings configure") {
+		t.Fatalf("expected warnings row:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.View(), "Anthropic extra usage true") {
+		t.Fatalf("warnings menu:\n%s", m.View())
 	}
 	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
 	if m.cfg.AnthropicExtraUsageWarning() {
 		t.Fatal("warning should toggle off")
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if !strings.Contains(m.View(), "→ Warnings configure") {
+		t.Fatalf("esc should return to settings:\n%s", m.View())
 	}
 
 	loaded, err := config.Load(dir)
@@ -389,5 +401,223 @@ func TestSettingsThemeSideCancelReturnsToAutomatic(t *testing.T) {
 	m = send(m, tea.KeyMsg{Type: tea.KeyEsc})
 	if !strings.Contains(m.View(), "light/dark") || strings.Contains(m.View(), "Automatic Theme") {
 		t.Fatalf("settings list:\n%s", m.View())
+	}
+}
+
+func TestSettingsCyclesAddedRows(t *testing.T) {
+	tests := []struct {
+		query, arrow, saved string
+		ok                  func(Model) bool
+	}{
+		{"image width", "→ Image width 80", `"imageWidthCells": 80`, func(m Model) bool { return m.cfg.ImageWidthCells() == 80 }},
+		{"skill commands", "→ Skill commands false", `"enableSkillCommands": false`, func(m Model) bool { return !m.cfg.SkillCommandsEnabled() }},
+		{"hardware cursor", "→ Show hardware cursor true", `"showHardwareCursor": true`, func(m Model) bool { return m.cfg.HardwareCursor() }},
+		{"editor padding", "→ Editor padding 1", `"editorPaddingX": 1`, func(m Model) bool { return m.cfg.EditorPadX() == 1 }},
+		{"output padding", "→ Output padding 1", `"outputPad": 1`, func(m Model) bool { return m.cfg.OutputPadN() == 1 }},
+		{"autocomplete", "→ Autocomplete max items 7", `"autocompleteMaxVisible": 7`, func(m Model) bool {
+			return m.cfg.AutocompleteVisible() == 7 && m.complete.maxVisible == 7
+		}},
+		{"clear on shrink", "→ Clear on shrink true", `"clearOnShrink": true`, func(m Model) bool { return m.cfg.ClearOnShrink() }},
+		{"terminal progress", "→ Terminal progress true", `"showTerminalProgress": true`, func(m Model) bool { return m.cfg.TerminalProgress() }},
+		{"quiet startup", "→ Quiet startup true", `"quietStartup": true`, func(m Model) bool { return m.cfg.QuietStartup() }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("PIGO_CODING_AGENT_DIR", dir)
+			m := New(testCfg())
+			m = submit(m, "/settings")
+			m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(tt.query)})
+			m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+			if !tt.ok(m) {
+				t.Fatalf("value after cycle:\n%s", m.View())
+			}
+			if !strings.Contains(m.View(), tt.arrow) {
+				t.Fatalf("menu:\n%s", m.View())
+			}
+			b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(b), tt.saved) {
+				t.Fatalf("saved: %s", b)
+			}
+		})
+	}
+}
+
+func TestSettingsHTTPIdleTimeout(t *testing.T) {
+	t.Cleanup(func() { ai.SetHTTPIdleTimeout(5 * time.Minute) })
+	dir := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", dir)
+	ms := 90000
+	m := New(testCfg())
+	m.cfg.HTTPIdleTimeoutMs = &ms
+	if httpIdleLabel(m.cfg) != "90 sec" {
+		t.Fatalf("label = %s", httpIdleLabel(m.cfg))
+	}
+	if nextChoice("90 sec", m.settingChoices("http-idle-timeout")) != "30 sec" {
+		t.Fatal("custom idle value should enter the presets")
+	}
+	m = submit(m, "/settings")
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("http idle")})
+	if !strings.Contains(m.View(), "→ HTTP idle timeout 90 sec") {
+		t.Fatalf("menu:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.cfg.HTTPIdleTimeout() != 30*time.Second {
+		t.Fatalf("idle = %s", m.cfg.HTTPIdleTimeout())
+	}
+	if ai.CurrentHTTPIdleTimeout() != 30*time.Second {
+		t.Fatalf("process idle = %s", ai.CurrentHTTPIdleTimeout())
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"httpIdleTimeoutMs": 30000`) {
+		t.Fatalf("saved: %s", b)
+	}
+}
+
+func TestSettingsHTTPIdleKeepsProviderTimeout(t *testing.T) {
+	t.Cleanup(func() { ai.SetHTTPIdleTimeout(5 * time.Minute) })
+	dir := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", dir)
+	timeout := 1500
+	cfg := testCfg()
+	cfg.Retry.Provider = &config.ProviderRetrySettings{TimeoutMs: &timeout}
+	m := New(cfg)
+	m = submit(m, "/settings")
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("http idle")})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.cfg.HTTPIdleTimeout() != 0 {
+		t.Fatalf("stored idle = %s", m.cfg.HTTPIdleTimeout())
+	}
+	if ai.CurrentHTTPIdleTimeout() != 1500*time.Millisecond {
+		t.Fatalf("process idle = %s", ai.CurrentHTTPIdleTimeout())
+	}
+}
+
+func TestSettingsTransportRebindsStream(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", dir)
+	cfg := testCfg()
+	user := cfg
+	m := New(cfg)
+	m.engine = &runtime.Engine{
+		Provider: "anthropic",
+		Opts: runtime.Options{
+			AgentDir:   dir,
+			Config:     cfg,
+			UserConfig: &user,
+		},
+	}
+	m = submit(m, "/settings")
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("transport")})
+	if !strings.Contains(m.View(), "→ Transport auto") {
+		t.Fatalf("menu:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.cfg.Transport != "sse" || m.engine.BoundTransport() != "sse" || m.engine.Stream == nil {
+		t.Fatalf("transport=%q bound=%q stream=%v", m.cfg.Transport, m.engine.BoundTransport(), m.engine.Stream != nil)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"transport": "sse"`) {
+		t.Fatalf("saved: %s", b)
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.cfg.Transport != "websocket-cached" || m.engine.BoundTransport() != "websocket-cached" {
+		t.Fatalf("transport=%q bound=%q", m.cfg.Transport, m.engine.BoundTransport())
+	}
+}
+
+func TestSettingsModelThinkingSubmenu(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", dir)
+	m := New(testCfg())
+	sessionThinking := m.cfg.Thinking
+	m = submit(m, "/settings")
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("per model")})
+	if !strings.Contains(m.View(), "→ Default thinking level per model none") {
+		t.Fatalf("menu:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.View(), "Per-Model Thinking Level") {
+		t.Fatalf("model list:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("claude-sonnet-4-5")})
+	if !strings.Contains(m.View(), "→ claude-sonnet-4-5") {
+		t.Fatalf("model search:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.View(), "Thinking Level for") {
+		t.Fatalf("level list:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if !strings.Contains(m.View(), "Per-Model Thinking Level") {
+		t.Fatalf("esc should return to models:\n%s", m.View())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "settings.json")); err == nil {
+		b, readErr := os.ReadFile(filepath.Join(dir, "settings.json"))
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if strings.Contains(string(b), "modelThinkingLevels") {
+			t.Fatalf("cancel saved an override: %s", b)
+		}
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("low")})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.cfg.Thinking != sessionThinking {
+		t.Fatalf("session thinking changed to %q", m.cfg.Thinking)
+	}
+	if modelThinkingSummary(m.cfg) != "1 configured" {
+		t.Fatalf("summary = %s levels=%v", modelThinkingSummary(m.cfg), m.cfg.ModelThinkingLevels)
+	}
+	if !strings.Contains(m.View(), "Per-Model Thinking Level") || !strings.Contains(m.View(), "low") {
+		t.Fatalf("should stay on the model list:\n%s", m.View())
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if !strings.Contains(m.View(), "1 configured") {
+		t.Fatalf("settings:\n%s", m.View())
+	}
+	loaded, err := config.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.ModelThinkingLevels) != 1 {
+		t.Fatalf("saved levels = %v", loaded.ModelThinkingLevels)
+	}
+	var savedLevel string
+	for key, level := range loaded.ModelThinkingLevels {
+		if !strings.HasSuffix(key, "/claude-sonnet-4-5") || level != "low" {
+			t.Fatalf("saved %s=%s", key, level)
+		}
+		savedLevel = level
+	}
+	if savedLevel != "low" {
+		t.Fatal("missing level")
+	}
+
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("claude-sonnet-4-5")})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("clear")})
+	m = send(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if modelThinkingSummary(m.cfg) != "none" || m.cfg.Thinking != sessionThinking {
+		t.Fatalf("after clear summary=%s thinking=%q", modelThinkingSummary(m.cfg), m.cfg.Thinking)
+	}
+	loaded, err = config.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.ModelThinkingLevel("azure", "claude-sonnet-4-5") != "" || len(loaded.ModelThinkingLevels) != 0 {
+		t.Fatalf("cleared levels = %v", loaded.ModelThinkingLevels)
 	}
 }
