@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -536,9 +537,204 @@ func TestGrepTruncatesLongMatchLines(t *testing.T) {
 	if isErr {
 		t.Fatalf("grep error: %s", out)
 	}
-	if !strings.Contains(out, "[truncated]") {
+	if !strings.Contains(out, "... [truncated]") {
 		t.Fatalf("missing truncation marker: %s", out)
 	}
+	_, notice := splitToolNotice(out)
+	if notice != "Some lines truncated to 500 chars. Use read tool to see full lines" {
+		t.Fatalf("notice = %q", notice)
+	}
+}
+
+func TestGrepContextLongLineNotice(t *testing.T) {
+	dir := t.TempDir()
+	long := strings.Repeat("b", GrepMaxLineLength+100)
+	mustWrite(t, filepath.Join(dir, "c.txt"), "before\nneedle\n"+long+"\n")
+	out, isErr := run(t, grepTool{}, map[string]any{
+		"path": dir, "pattern": "needle", "literal": true, "context": 1,
+	})
+	if isErr {
+		t.Fatalf("grep error: %s", out)
+	}
+	if !strings.Contains(out, "... [truncated]") {
+		t.Fatalf("missing truncation marker: %s", out)
+	}
+	_, notice := splitToolNotice(out)
+	if notice != "Some lines truncated to 500 chars. Use read tool to see full lines" {
+		t.Fatalf("notice = %q", notice)
+	}
+}
+
+func TestResultsAboveDefaultMaxLinesStayUnderByteCap(t *testing.T) {
+	const n = 2500
+	dir := t.TempDir()
+	for i := 0; i < n; i++ {
+		mustWrite(t, filepath.Join(dir, fmt.Sprintf("%04d", i)), "n\n")
+	}
+
+	out, isErr := run(t, listTool{}, map[string]any{"path": dir, "limit": n})
+	if isErr {
+		t.Fatalf("ls error: %s", out)
+	}
+	body, notice := splitToolNotice(out)
+	if notice != "" {
+		t.Fatalf("ls notice = %q, want none when count equals limit", notice)
+	}
+	assertLineCount(t, body, n)
+
+	out, isErr = run(t, findTool{}, map[string]any{"path": dir, "pattern": "*", "limit": n})
+	if isErr {
+		t.Fatalf("find error: %s", out)
+	}
+	body, notice = splitToolNotice(out)
+	assertLineCount(t, body, n)
+	if notice != fmt.Sprintf("%d results limit reached. Use limit=%d for more, or refine pattern", n, n*2) {
+		t.Fatalf("find notice = %q", notice)
+	}
+
+	out, isErr = run(t, grepTool{}, map[string]any{
+		"path": dir, "pattern": "n", "literal": true, "limit": n,
+	})
+	if isErr {
+		t.Fatalf("grep error: %s", out)
+	}
+	body, notice = splitToolNotice(out)
+	assertLineCount(t, body, n)
+	if notice != fmt.Sprintf("%d matches limit reached. Use limit=%d for more, or refine pattern", n, n*2) {
+		t.Fatalf("grep notice = %q", notice)
+	}
+}
+
+func TestByteLimitNoticeWithoutCountLimit(t *testing.T) {
+	const n = 300
+	dir := t.TempDir()
+	prefix := strings.Repeat("a", 196)
+	for i := 0; i < n; i++ {
+		mustWrite(t, filepath.Join(dir, prefix+fmt.Sprintf("%04d", i)), "x\n")
+	}
+
+	out, isErr := run(t, listTool{}, map[string]any{"path": dir, "limit": 1000})
+	if isErr {
+		t.Fatalf("ls error: %s", out)
+	}
+	assertByteOnlyNotice(t, out, n)
+
+	out, isErr = run(t, findTool{}, map[string]any{"path": dir, "pattern": "*", "limit": 1000})
+	if isErr {
+		t.Fatalf("find error: %s", out)
+	}
+	assertByteOnlyNotice(t, out, n)
+
+	grepDir := t.TempDir()
+	writeRepeatedLines(t, filepath.Join(grepDir, "t.txt"), n, 200)
+	out, isErr = run(t, grepTool{}, map[string]any{
+		"path": grepDir, "pattern": "x", "literal": true, "limit": 1000,
+	})
+	if isErr {
+		t.Fatalf("grep error: %s", out)
+	}
+	assertByteOnlyNotice(t, out, n)
+}
+
+func TestCountAndByteLimitShareOneNotice(t *testing.T) {
+	const n = 400
+	const limit = 300
+	dir := t.TempDir()
+	prefix := strings.Repeat("b", 196)
+	for i := 0; i < n; i++ {
+		mustWrite(t, filepath.Join(dir, prefix+fmt.Sprintf("%04d", i)), "x\n")
+	}
+
+	out, isErr := run(t, listTool{}, map[string]any{"path": dir, "limit": limit})
+	if isErr {
+		t.Fatalf("ls error: %s", out)
+	}
+	want := fmt.Sprintf("%d entries limit reached. Use limit=%d for more. %s limit reached", limit, limit*2, FormatSize(DefaultMaxBytes))
+	assertCombinedNotice(t, out, want, limit)
+
+	out, isErr = run(t, findTool{}, map[string]any{"path": dir, "pattern": "*", "limit": limit})
+	if isErr {
+		t.Fatalf("find error: %s", out)
+	}
+	want = fmt.Sprintf("%d results limit reached. Use limit=%d for more, or refine pattern. %s limit reached", limit, limit*2, FormatSize(DefaultMaxBytes))
+	assertCombinedNotice(t, out, want, limit)
+
+	grepDir := t.TempDir()
+	writeRepeatedLines(t, filepath.Join(grepDir, "t.txt"), n, 200)
+	const grepLimit = 250
+	out, isErr = run(t, grepTool{}, map[string]any{
+		"path": grepDir, "pattern": "x", "literal": true, "limit": grepLimit,
+	})
+	if isErr {
+		t.Fatalf("grep error: %s", out)
+	}
+	want = fmt.Sprintf("%d matches limit reached. Use limit=%d for more, or refine pattern. %s limit reached", grepLimit, grepLimit*2, FormatSize(DefaultMaxBytes))
+	assertCombinedNotice(t, out, want, grepLimit)
+}
+
+func splitToolNotice(out string) (body, notice string) {
+	body, rest, ok := strings.Cut(out, "\n\n[")
+	if !ok {
+		return out, ""
+	}
+	return body, strings.TrimSuffix(rest, "]")
+}
+
+func assertLineCount(t *testing.T, body string, n int) {
+	t.Helper()
+	got := strings.Split(body, "\n")
+	if len(got) != n {
+		tail := body
+		if len(tail) > 120 {
+			tail = tail[len(tail)-120:]
+		}
+		t.Fatalf("lines = %d, want %d; tail %q", len(got), n, tail)
+	}
+}
+
+func assertByteOnlyNotice(t *testing.T, out string, fullLines int) {
+	t.Helper()
+	body, notice := splitToolNotice(out)
+	if notice != FormatSize(DefaultMaxBytes)+" limit reached" {
+		t.Fatalf("notice = %q", notice)
+	}
+	if len(body) > DefaultMaxBytes {
+		t.Fatalf("body bytes = %d, limit %d", len(body), DefaultMaxBytes)
+	}
+	if got := len(strings.Split(body, "\n")); got >= fullLines {
+		t.Fatalf("body lines = %d, want fewer than %d", got, fullLines)
+	}
+}
+
+func assertCombinedNotice(t *testing.T, out, want string, limit int) {
+	t.Helper()
+	body, notice := splitToolNotice(out)
+	if notice != want {
+		t.Fatalf("notice = %q, want %q", notice, want)
+	}
+	if strings.Count(out, "\n\n[") != 1 {
+		t.Fatalf("want one footer, got %q", out[max(0, len(out)-200):])
+	}
+	if len(body) > DefaultMaxBytes {
+		t.Fatalf("body bytes = %d, limit %d", len(body), DefaultMaxBytes)
+	}
+	if got := len(strings.Split(body, "\n")); got >= limit {
+		t.Fatalf("body lines = %d, want fewer than %d", got, limit)
+	}
+}
+
+func writeRepeatedLines(t *testing.T, path string, n, width int) {
+	t.Helper()
+	line := strings.Repeat("x", width)
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(line)
+	}
+	b.WriteByte('\n')
+	mustWrite(t, path, b.String())
 }
 
 func mustWrite(t *testing.T, path, content string) {

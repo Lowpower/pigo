@@ -68,12 +68,10 @@ func (t listTool) Execute(_ context.Context, args map[string]any) (string, bool)
 		return "(empty directory)", false
 	}
 	out := strings.Join(names, "\n")
+	var notices []string
 	if truncated {
-		out += fmt.Sprintf("\n[%d entries limit reached; use limit=%d for more]", limit, limit*2)
+		notices = append(notices, fmt.Sprintf("%d entries limit reached. Use limit=%d for more", limit, limit*2))
 	}
-	tr := TruncateHead(out, DefaultMaxLines, DefaultMaxBytes)
-	if tr.Truncated && !tr.FirstLineExceedsLimit {
-		out = tr.Content + fmt.Sprintf("\n[truncated to %s]", FormatSize(DefaultMaxBytes))
-	}
-	return out, false
+	out, notices = applyByteLimit(out, notices)
+	return appendLimitNotices(out, notices), false
 }
