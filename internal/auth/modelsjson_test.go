@@ -305,6 +305,59 @@ func TestResolveConfigValueUncached(t *testing.T) {
 	}
 }
 
+func TestEmptyAuthJSONKeyUsesModelsJSONBeforeEnv(t *testing.T) {
+	orig, ok := Lookup("openai")
+	if !ok {
+		t.Fatal("openai auth missing")
+	}
+	t.Cleanup(func() {
+		RegisterProvider(orig)
+		models.ClearOverlays()
+	})
+	t.Setenv("OPENAI_API_KEY", "from-env")
+	loadModelsJSON(t, map[string]any{
+		"openai": map[string]any{"apiKey": "sk-from-models"},
+	})
+	dir := t.TempDir()
+	if err := SetAPIKey(dir, "openai", "   "); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := Lookup("openai")
+	s := Open(dir)
+	chk := CheckAuth(s, "openai")
+	if chk == nil || chk.Source != "models.json" || chk.Type != TypeAPIKey {
+		t.Fatalf("check = %+v", chk)
+	}
+	res, err := Resolve(context.Background(), s, p, ResolveOpts{})
+	if err != nil || res == nil || res.Auth.APIKey != "sk-from-models" || res.Source != "models.json" {
+		t.Fatalf("resolve = %+v err=%v", res, err)
+	}
+}
+
+func TestLlamaModelsJSONKeyWithoutBaseURL(t *testing.T) {
+	orig, ok := Lookup("llama.cpp")
+	if !ok {
+		t.Fatal("llama.cpp auth missing")
+	}
+	t.Cleanup(func() {
+		RegisterProvider(orig)
+		models.ClearOverlays()
+	})
+	t.Setenv("LLAMA_BASE_URL", "")
+	t.Setenv("LLAMA_API_KEY", "from-env")
+	loadModelsJSON(t, map[string]any{
+		"llama.cpp": map[string]any{"apiKey": "sk-from-models"},
+	})
+	p, _ := Lookup("llama.cpp")
+	res, err := Resolve(context.Background(), Open(t.TempDir()), p, ResolveOpts{})
+	if err != nil || res == nil || res.Auth.APIKey != "sk-from-models" || res.Source != "models.json" {
+		t.Fatalf("resolve = %+v err=%v", res, err)
+	}
+	if res.Auth.BaseURL != "" {
+		t.Fatalf("base = %q", res.Auth.BaseURL)
+	}
+}
+
 func shellQuote(path string) string {
 	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }

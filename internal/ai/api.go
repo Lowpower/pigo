@@ -226,7 +226,11 @@ func StreamFor(provider string, cfg ClientConfig) StreamFn {
 				c.BaseURL = spec.BaseURL
 			}
 		}
-		headers, err := composeRequestHeaders(provider, opts.Model, c.Headers, nil)
+		modelType := "chat"
+		if m, ok := models.Lookup(provider, opts.Model); ok {
+			modelType = m.ModelType()
+		}
+		headers, err := composeRequestHeaders(provider, opts.Model, modelType, c.Headers, nil)
 		if err != nil {
 			return nil, err
 		}

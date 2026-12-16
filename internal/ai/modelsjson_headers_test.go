@@ -254,3 +254,95 @@ func TestGenerateImagesResolvesModelsJSONHeaders(t *testing.T) {
 		t.Fatalf("X-Gateway = %q", got)
 	}
 }
+
+func TestStreamForExtensionHeadersWinOverModelsJSON(t *testing.T) {
+	dir := t.TempDir()
+	counter := filepath.Join(dir, "n")
+	if err := os.WriteFile(counter, []byte("0"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := `!n=$(cat ` + "'" + counter + "'" + `); n=$((n+1)); printf %s "$n" > ` + "'" + counter + "'" + `; printf %s "$n"`
+	raw, err := json.Marshal(map[string]any{
+		"providers": map[string]any{
+			"hdr-ext": map[string]any{
+				"baseUrl": "https://example.invalid/v1",
+				"api":     "openai-completions",
+				"headers": map[string]string{
+					"X-Provider": "from-json",
+					"X-Ext":      "from-json",
+					"X-Keep":     "json",
+				},
+				"models": []any{map[string]any{
+					"id": "m",
+					"headers": map[string]string{
+						"X-Model":    "from-json",
+						"X-ExtModel": "from-json",
+					},
+				}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "models.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := models.LoadUserJSON(path); err != nil {
+		t.Fatal(err)
+	}
+	models.SetExtensionHeaders("hdr-ext", map[string]string{
+		"X-Ext": "from-ext",
+	}, map[string]map[string]string{
+		models.ExtensionHeaderKey("chat", "m"): {
+			"X-Model": "from-ext",
+			"X-Cmd":   cmd,
+		},
+	})
+	t.Cleanup(func() {
+		models.ClearOverlays()
+		models.UnregisterProvider("hdr-ext")
+	})
+
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n"))
+	}))
+	t.Cleanup(srv.Close)
+	send := func() {
+		t.Helper()
+		stream, err := StreamFor("hdr-ext", ClientConfig{
+			APIKey: "k", BaseURL: srv.URL, HTTPClient: srv.Client(),
+			Headers: map[string]string{"X-Auth": "a"},
+		})(context.Background(), Context{
+			Messages: []Message{{Role: RoleUser, Content: "hi"}},
+		}, Options{Model: "m"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, final := stream.Collect(); final == nil || final.Text() != "ok" {
+			t.Fatalf("final = %+v", final)
+		}
+	}
+	send()
+	if got.Get("X-Provider") != "from-json" || got.Get("X-Ext") != "from-ext" || got.Get("X-Keep") != "json" {
+		t.Fatalf("provider layer = %v", got)
+	}
+	if got.Get("X-Model") != "from-ext" || got.Get("X-ExtModel") != "from-json" || got.Get("X-Cmd") != "1" || got.Get("X-Auth") != "a" {
+		t.Fatalf("model layer = %v", got)
+	}
+	send()
+	if got.Get("X-Cmd") != "2" {
+		t.Fatalf("command cached, X-Cmd = %q", got.Get("X-Cmd"))
+	}
+	counted, err := os.ReadFile(counter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(counted) != "2" {
+		t.Fatalf("command count = %q", counted)
+	}
+}
