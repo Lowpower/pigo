@@ -162,15 +162,22 @@ func ShareViewerURL(gistID string) string {
 // The header is new (current version, this session id, now, runtime cwd).
 // parentId is rewritten into a single chain. Other branches are omitted.
 // A missing parent directory is created. An existing file is replaced.
-func ExportJSONL(m *Manager, path string) error {
+// An empty path writes session-<timestamp>.jsonl in the current directory.
+func ExportJSONL(m *Manager, path string) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		path = "session-" + fileTimestamp(isoNow()) + ".jsonl"
+	}
 	lines, _, _, err := currentBranchJSONL(m)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+		return "", err
 	}
-	return os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // currentBranchJSONL returns a new header plus the current branch as a single

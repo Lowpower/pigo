@@ -3,6 +3,7 @@ package session
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -28,7 +29,7 @@ func TestExportJSONLWritesCurrentBranchOnly(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "nested", "x.jsonl")
-	if err := ExportJSONL(m, path); err != nil {
+	if _, err := ExportJSONL(m, path); err != nil {
 		t.Fatal(err)
 	}
 
@@ -75,5 +76,34 @@ func TestExportJSONLWritesCurrentBranchOnly(t *testing.T) {
 	branch := opened.GetBranch("")
 	if len(branch) != len(entries) || branch[0].ID != entries[0].ID || branch[1].ID != entries[1].ID {
 		t.Fatalf("branch = %+v", branch)
+	}
+}
+
+func TestExportJSONLDefaultsToTimestampName(t *testing.T) {
+	dir := t.TempDir()
+	cwd := t.TempDir()
+	m := New(cwd, dir)
+	if _, err := m.AppendMessage("user", map[string]any{"role": "user", "content": "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	t.Chdir(out)
+	path, err := ExportJSONL(m, "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`^session-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z\.jsonl$`).MatchString(path) {
+		t.Fatalf("path = %q", path)
+	}
+	if _, err := os.Stat(filepath.Join(out, path)); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := opened.Entries()
+	if len(entries) != 1 || opened.Header().ID != m.ID() {
+		t.Fatalf("opened = %+v entries=%d", opened.Header(), len(entries))
 	}
 }

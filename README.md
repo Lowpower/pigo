@@ -95,7 +95,9 @@ Each run that persists writes a JSONL file under `~/.pigo/agent/sessions/`.
 `/resume` pick one; `--fork` / `/fork` / `/clone` branch history;
 `/tree` jumps to a previous point.
 
-`--export` and `/export` write a themed HTML transcript. `/share` publishes
+`--export` and `/export file.html` write a themed HTML transcript. `/export`
+with no path writes `session-<timestamp>.jsonl` for the current branch.
+`/share` publishes
 the session (Radius when authenticated, otherwise a private GitHub gist).
 
 See [sessions](docs/sessions.md), [session format](docs/session-format.md), and
