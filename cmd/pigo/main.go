@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 
@@ -564,6 +565,15 @@ func splitCSV(s string) []string {
 	return out
 }
 
+func loadUserModels() error {
+	dir := config.DefaultConfigDir()
+	if err := models.LoadUserJSON(filepath.Join(dir, "models.json")); err != nil {
+		return fmt.Errorf("models.json: %w", err)
+	}
+	auth.RegisterUserJSON()
+	return nil
+}
+
 func authProviderFromFlags(cmd *cobra.Command) (string, error) {
 	provider, _ := cmd.Flags().GetString("provider")
 	model, _ := cmd.Flags().GetString("model")
@@ -643,6 +653,9 @@ func newAuthCmd() *cobra.Command {
 		Use:   "print-api-key",
 		Short: "print a stored API key",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := loadUserModels(); err != nil {
+				return err
+			}
 			provider, err := authProviderFromFlags(cmd)
 			if err != nil {
 				return err
@@ -688,6 +701,9 @@ func newAuthCmd() *cobra.Command {
 		Use:   "check",
 		Short: "check whether a provider is authenticated",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := loadUserModels(); err != nil {
+				return err
+			}
 			provider, err := authProviderFromFlags(cmd)
 			if err != nil {
 				return fmt.Errorf("auth checks require --provider <provider> or --model <model>")
@@ -703,7 +719,11 @@ func newAuthCmd() *cobra.Command {
 				if res.Status != "ready" {
 					return fmt.Errorf("%s: %s", provider, res.Reason)
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s: ok (%s)\n", provider, res.AuthType)
+				if res.Source != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s: ok (%s, %s)\n", provider, res.AuthType, res.Source)
+				} else {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s: ok (%s)\n", provider, res.AuthType)
+				}
 				if showCreds && res.Credentials != "" {
 					fmt.Fprintln(cmd.OutOrStdout(), res.Credentials)
 				}

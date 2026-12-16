@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Lowpower/pigo/internal/auth"
+	"github.com/Lowpower/pigo/internal/models"
 )
 
 func TestAuthPrintAndCheckCLI(t *testing.T) {
@@ -71,8 +73,100 @@ func TestAuthPrintAndCheckCLI(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatal(err, out.String())
 	}
-	if !strings.Contains(out.String(), `"authType":"oauth"`) {
+	if !strings.Contains(out.String(), `"authType":"oauth"`) || strings.Contains(out.String(), `"source"`) {
 		t.Fatalf("check json: %s", out.String())
 	}
+
+	root = newRootCmd()
+	out.Reset()
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"auth", "check", "--provider", "openai-codex"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err, out.String())
+	}
+	if strings.TrimSpace(out.String()) != "openai-codex: ok (oauth)" {
+		t.Fatalf("stored oauth text = %q", out.String())
+	}
 	_ = os.WriteFile(filepath.Join(dir, "keep"), []byte("x"), 0o600)
+}
+
+func TestAuthCheckReportsModelsJSON(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", dir)
+	t.Setenv("OPENAI_API_KEY", "from-env")
+	t.Cleanup(models.ClearOverlays)
+	body := []byte(`{"providers":{"openai":{"apiKey":"sk-from-models"}}}`)
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	root := newRootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"auth", "check", "--provider", "openai", "--credentials"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err, out.String())
+	}
+	text := out.String()
+	if !strings.Contains(text, "openai: ok (api_key, models.json)\n") || !strings.Contains(text, "sk-from-models") || strings.Contains(text, "from-env") {
+		t.Fatalf("check = %q", text)
+	}
+
+	out.Reset()
+	root = newRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"auth", "check", "--provider", "openai", "--json"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err, out.String())
+	}
+	if !strings.Contains(out.String(), `"source":"models.json"`) || !strings.Contains(out.String(), `"authType":"api_key"`) {
+		t.Fatalf("json = %s", out.String())
+	}
+
+	out.Reset()
+	root = newRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"auth", "print-api-key", "--provider", "openai"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err, out.String())
+	}
+	if strings.TrimSpace(out.String()) != "sk-from-models" {
+		t.Fatalf("print-api-key = %q", out.String())
+	}
+}
+
+func TestAuthCheckNoRefreshSkipsModelsJSONCommand(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", dir)
+	t.Cleanup(models.ClearOverlays)
+	log := filepath.Join(dir, "ran")
+	raw, err := json.Marshal(map[string]any{
+		"providers": map[string]any{
+			"openai": map[string]any{"apiKey": `!printf %s x >> '` + log + `'; printf %s secret`},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := newRootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"auth", "check", "--provider", "openai", "--no-refresh", "--credentials"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err, out.String())
+	}
+	if !strings.Contains(out.String(), "openai: ok (api_key, models.json)") || strings.Contains(out.String(), "secret") {
+		t.Fatalf("check = %q", out.String())
+	}
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Fatal("no-refresh executed the command")
+	}
 }

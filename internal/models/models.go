@@ -42,9 +42,9 @@ type Model struct {
 	Type     string `json:"type,omitempty"`
 	API      string `json:"api,omitempty"`
 	BaseURL  string `json:"baseUrl,omitempty"`
-	// Headers are models.json request headers used by Codex.
+	// Headers are models.json request headers sent for every provider.
 	// A listed model replaces this map. Provider headers stay on UserJSONProvider
-	// and are applied later, so an omitted name keeps the provider value.
+	// and are applied on the request, so an omitted name keeps the provider value.
 	Headers          map[string]string  `json:"headers,omitempty"`
 	Cost             *Cost              `json:"cost,omitempty"`
 	MaxTokens        int                `json:"maxTokens,omitempty"`

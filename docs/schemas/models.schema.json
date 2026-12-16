@@ -37,7 +37,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Codex request headers. Model headers override these by name, ignoring letter case. Empty values are ignored."
+            "description": "Request headers for every provider. Model headers override these by name, ignoring letter case. Empty values are ignored. Values may be a literal, $NAME, ${NAME}, or a leading !command."
           },
           "compat": {
             "type": "object",
@@ -272,7 +272,7 @@
                   "additionalProperties": {
                     "type": "string"
                   },
-                  "description": "Codex request headers. Replaces this model's header map and overrides provider headers of the same name, ignoring letter case. Empty values are ignored."
+                  "description": "Request headers. Replaces this model's header map and overrides provider headers of the same name, ignoring letter case. Empty values are ignored. Values may be a literal, $NAME, ${NAME}, or a leading !command."
                 },
                 "cost": {
                   "type": "object",
@@ -691,7 +691,7 @@
                   "additionalProperties": {
                     "type": "string"
                   },
-                  "description": "Request headers under a models[] header map. The models[] value wins for the same name, ignoring letter case. Empty values are ignored."
+                  "description": "Request headers under a models[] header map. The models[] value wins for the same name, ignoring letter case. Empty values are ignored. Values may be a literal, $NAME, ${NAME}, or a leading !command."
                 },
                 "compat": {
                   "type": "object",

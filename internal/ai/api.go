@@ -117,7 +117,7 @@ func registerBuiltinAPIs() {
 		}
 		return func(ctx context.Context, reqCtx Context, opts Options) (*EventStream, error) {
 			c := &OpenAICodexClient{
-				BaseURL: base, APIKey: cfg.APIKey, Headers: codexHeaders(cfg, opts.Provider, opts.Model),
+				BaseURL: base, APIKey: cfg.APIKey, Headers: codexHeaders(cfg),
 				HTTPClient: httpClient(cfg), Transport: cfg.Transport,
 			}
 			return c.StreamFn()(ctx, reqCtx, opts)
@@ -125,19 +125,12 @@ func registerBuiltinAPIs() {
 	})
 }
 
-// codexHeaders copies auth headers, then models.json provider headers, then the
-// model's headers. A non-empty value replaces the same name, ignoring letter case.
-// An empty value does not remove a header. originator falls back to pigo.
-func codexHeaders(cfg ClientConfig, provider, modelID string) map[string]string {
+// codexHeaders adds Codex defaults on headers already composed for this request.
+// originator falls back to pigo when every models.json layer omitted it.
+func codexHeaders(cfg ClientConfig) map[string]string {
 	headers := make(map[string]string, len(cfg.Headers))
 	for k, v := range cfg.Headers {
 		headers[k] = v
-	}
-	if p, ok := models.UserJSONProviderByID(provider); ok {
-		overlayHeaders(headers, p.Headers)
-	}
-	if m, ok := models.Lookup(provider, modelID); ok {
-		overlayHeaders(headers, m.Headers)
 	}
 	if !nonEmptyHeader(headers, "originator") {
 		for k := range headers {
@@ -233,16 +226,11 @@ func StreamFor(provider string, cfg ClientConfig) StreamFn {
 				c.BaseURL = spec.BaseURL
 			}
 		}
-		if spec, ok := models.LookupProvider(provider); ok && len(spec.Headers) > 0 {
-			merged := make(map[string]string, len(spec.Headers)+len(c.Headers))
-			for k, v := range spec.Headers {
-				merged[k] = v
-			}
-			for k, v := range c.Headers {
-				merged[k] = v
-			}
-			c.Headers = merged
+		headers, err := composeRequestHeaders(provider, opts.Model, c.Headers, nil)
+		if err != nil {
+			return nil, err
 		}
+		c.Headers = headers
 		c.BaseURL = expandPlaceholders(c.BaseURL)
 		if provider == "github-copilot" {
 			merged := make(map[string]string, len(c.Headers)+3)

@@ -569,6 +569,12 @@ func CheckAuth(s *Store, providerID string) *Check {
 	}
 	c, found, err := s.Read(providerID)
 	if err != nil || !found {
+		switch modelsJSONKeyState(providerID) {
+		case modelsJSONReady:
+			return &Check{Type: TypeAPIKey, Source: "models.json"}
+		case modelsJSONBlocked:
+			return nil
+		}
 		if p.APIKey != nil {
 			if r, _ := resolveAPIKey(p, nil); r != nil {
 				return &Check{Type: TypeAPIKey, Source: r.Source}

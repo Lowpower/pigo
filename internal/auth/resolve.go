@@ -2,12 +2,14 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/Lowpower/pigo/internal/llama"
+	"github.com/Lowpower/pigo/internal/models"
 )
 
 const (
@@ -63,10 +65,88 @@ func resolve(ctx context.Context, s *Store, p Provider, opts ResolveOpts) (*Resu
 		}
 		return nil, nil
 	}
+	if res, err := resolveModelsJSONKey(p.ID); err != nil || res != nil {
+		if err != nil {
+			return nil, err
+		}
+		if p.ID == llama.ProviderID {
+			return llamaResult(nil, res), nil
+		}
+		return res, nil
+	}
 	if p.APIKey != nil {
 		return resolveAPIKey(p, nil)
 	}
 	return nil, nil
+}
+
+const (
+	modelsJSONAbsent = iota
+	modelsJSONReady
+	modelsJSONBlocked
+)
+
+// modelsJSONError is a models.json apiKey that was present but did not resolve.
+// Callers must not fall through to environment credentials.
+type modelsJSONError struct{ msg string }
+
+func (e *modelsJSONError) Error() string { return e.msg }
+
+// IsModelsJSONError reports a failed models.json apiKey resolution.
+func IsModelsJSONError(err error) bool {
+	var target *modelsJSONError
+	return errors.As(err, &target)
+}
+
+func modelsJSONRawKey(id string) (string, bool) {
+	p, ok := models.UserJSONProviderByID(id)
+	if !ok || strings.TrimSpace(p.APIKey) == "" {
+		return "", false
+	}
+	return p.APIKey, true
+}
+
+func modelsJSONKeyState(id string) int {
+	raw, ok := modelsJSONRawKey(id)
+	if !ok {
+		return modelsJSONAbsent
+	}
+	if IsCommandConfigValue(raw) {
+		return modelsJSONReady
+	}
+	if len(missingConfigEnv(raw, nil)) > 0 {
+		return modelsJSONBlocked
+	}
+	return modelsJSONReady
+}
+
+func resolveModelsJSONKey(id string) (*Result, error) {
+	raw, ok := modelsJSONRawKey(id)
+	if !ok {
+		return nil, nil
+	}
+	key, err := ResolveConfigValueUncached(raw, nil)
+	if err != nil {
+		return nil, &modelsJSONError{msg: fmt.Sprintf("models.json apiKey for %s: %s", id, err.Error())}
+	}
+	if key == "" {
+		return nil, &modelsJSONError{msg: fmt.Sprintf("models.json apiKey for %s resolved to empty", id)}
+	}
+	return &Result{Auth: ModelAuth{APIKey: key}, Source: "models.json"}, nil
+}
+
+// modelsJSONStaticSecret is the models.json key when it can be shown without
+// running a command. Command values are omitted.
+func modelsJSONStaticSecret(id string) (string, bool) {
+	raw, ok := modelsJSONRawKey(id)
+	if !ok || IsCommandConfigValue(raw) {
+		return "", false
+	}
+	key, err := ResolveConfigValueUncached(raw, nil)
+	if err != nil || key == "" {
+		return "", false
+	}
+	return key, true
 }
 
 func resolveStoredOAuth(ctx context.Context, s *Store, p Provider, stored Credential, minOAuthValidityMs int64) (*Result, error) {
