@@ -568,7 +568,7 @@ func CheckAuth(s *Store, providerID string) *Check {
 		return nil
 	}
 	c, found, err := s.Read(providerID)
-	if err != nil || !found {
+	if err != nil || !storedCredentialUsable(found, c) {
 		switch modelsJSONKeyState(providerID) {
 		case modelsJSONReady:
 			return &Check{Type: TypeAPIKey, Source: "models.json"}

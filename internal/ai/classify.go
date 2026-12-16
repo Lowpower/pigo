@@ -94,7 +94,7 @@ func Classify(ctx context.Context, model models.Model, req ClassifyContext, cfg 
 	if cfg.APIKey == "" && !hasAuthHeader(cfg.Headers) {
 		return fail(fmt.Errorf("no API key for %s", model.Provider))
 	}
-	headers, err := composeRequestHeaders(model.Provider, model.ID, cfg.Headers, model.Headers)
+	headers, err := composeRequestHeaders(model.Provider, model.ID, model.ModelType(), cfg.Headers, model.Headers)
 	if err != nil {
 		return fail(err)
 	}

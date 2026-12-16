@@ -41,7 +41,7 @@ func resolve(ctx context.Context, s *Store, p Provider, opts ResolveOpts) (*Resu
 	if err != nil {
 		return nil, fmt.Errorf("credential store read failed for %s: %w", p.ID, err)
 	}
-	if ok {
+	if storedCredentialUsable(ok, cred) {
 		if cred.Type == TypeOAuth && p.OAuth != nil {
 			if opts.NoRefresh {
 				auth, err := p.OAuth.ToAuth(cred)
@@ -70,7 +70,10 @@ func resolve(ctx context.Context, s *Store, p Provider, opts ResolveOpts) (*Resu
 			return nil, err
 		}
 		if p.ID == llama.ProviderID {
-			return llamaResult(nil, res), nil
+			if wrapped := llamaResult(nil, res); wrapped != nil {
+				return wrapped, nil
+			}
+			return res, nil
 		}
 		return res, nil
 	}
@@ -96,6 +99,18 @@ func (e *modelsJSONError) Error() string { return e.msg }
 func IsModelsJSONError(err error) bool {
 	var target *modelsJSONError
 	return errors.As(err, &target)
+}
+
+// storedCredentialUsable reports a credential that should win over models.json.
+// A missing entry and an empty api_key do not.
+func storedCredentialUsable(found bool, c Credential) bool {
+	if !found {
+		return false
+	}
+	if c.Type == TypeAPIKey && strings.TrimSpace(c.Key) == "" {
+		return false
+	}
+	return true
 }
 
 func modelsJSONRawKey(id string) (string, bool) {

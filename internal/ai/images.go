@@ -85,7 +85,7 @@ func GenerateImages(ctx context.Context, model models.Model, prompt string, cfg 
 // imageHeaders layers credential headers, models.json provider headers, and the
 // model's own headers. Header values are resolved for this request.
 func imageHeaders(cfg ClientConfig, model models.Model) (map[string]string, error) {
-	return composeRequestHeaders(model.Provider, model.ID, cfg.Headers, model.Headers)
+	return composeRequestHeaders(model.Provider, model.ID, model.ModelType(), cfg.Headers, model.Headers)
 }
 
 func parseOpenRouterImages(raw []byte, cost *models.Cost) (ImagesResult, error) {

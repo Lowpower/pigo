@@ -177,4 +177,5 @@ func ClearOverlays() {
 	userJSONOverrides = map[string]map[string]modelOverride{}
 	openRouterUserActive = false
 	openRouterUserModels = nil
+	extHeaders = map[string]extensionHeaderLayer{}
 }
