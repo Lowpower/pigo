@@ -158,12 +158,28 @@ func ShareViewerURL(gistID string) string {
 	return base + "#" + gistID
 }
 
-// WriteShareJSONL writes the current branch plus a pigo.share custom entry.
-func WriteShareJSONL(m *Manager, path string, systemPrompt string, tools []ai.Tool) error {
-	if m == nil {
-		return os.ErrInvalid
+// ExportJSONL writes the current branch as a linear session file.
+// The header is new (current version, this session id, now, runtime cwd).
+// parentId is rewritten into a single chain. Other branches are omitted.
+// A missing parent directory is created. An existing file is replaced.
+func ExportJSONL(m *Manager, path string) error {
+	lines, _, _, err := currentBranchJSONL(m)
+	if err != nil {
+		return err
 	}
-	ts := isoNow()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+}
+
+// currentBranchJSONL returns a new header plus the current branch as a single
+// parent chain. parent is the last entry id, or nil when the branch is empty.
+func currentBranchJSONL(m *Manager) (lines []string, parent *string, ts string, err error) {
+	if m == nil {
+		return nil, nil, "", os.ErrInvalid
+	}
+	ts = isoNow()
 	header := Header{
 		Type:      "session",
 		Version:   CurrentVersion,
@@ -171,22 +187,29 @@ func WriteShareJSONL(m *Manager, path string, systemPrompt string, tools []ai.To
 		Timestamp: ts,
 		Cwd:       m.cwd,
 	}
-	var lines []string
 	b, err := json.Marshal(header)
 	if err != nil {
-		return err
+		return nil, nil, "", err
 	}
 	lines = append(lines, string(b))
-	var parent *string
 	for _, e := range m.GetBranch("") {
 		e.ParentID = parent
 		raw, err := json.Marshal(e)
 		if err != nil {
-			return err
+			return nil, nil, "", err
 		}
 		lines = append(lines, string(raw))
 		id := e.ID
 		parent = &id
+	}
+	return lines, parent, ts, nil
+}
+
+// WriteShareJSONL writes the current branch plus a pigo.share custom entry.
+func WriteShareJSONL(m *Manager, path string, systemPrompt string, tools []ai.Tool) error {
+	lines, parent, ts, err := currentBranchJSONL(m)
+	if err != nil {
+		return err
 	}
 	toolSpecs := make([]map[string]any, 0, len(tools))
 	for _, t := range tools {

@@ -1247,11 +1247,7 @@ func (m Model) handleSlash(cmd slash.Command) (tea.Model, tea.Cmd) {
 			}
 			return note("exported html: " + path)
 		}
-		b, err := os.ReadFile(m.engine.Opts.Session.File())
-		if err != nil {
-			return note("export error: " + err.Error())
-		}
-		if err := os.WriteFile(dest, b, 0o644); err != nil {
+		if err := session.ExportJSONL(m.engine.Opts.Session, dest); err != nil {
 			return note("export error: " + err.Error())
 		}
 		return note("exported jsonl: " + dest)

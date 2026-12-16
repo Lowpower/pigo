@@ -43,6 +43,49 @@ func TestWriteShareJSONLAddsShareEntry(t *testing.T) {
 	}
 }
 
+func TestWriteShareJSONLOmitsOtherBranches(t *testing.T) {
+	dir := t.TempDir()
+	m := New(t.TempDir(), dir)
+	user, err := m.AppendMessage("user", map[string]any{"role": "user", "content": "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	side, err := m.AppendMessage("assistant", map[string]any{"role": "assistant", "content": "side"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Branch(user.ID); err != nil {
+		t.Fatal(err)
+	}
+	current, err := m.AppendMessage("assistant", map[string]any{"role": "assistant", "content": "current"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := dir + "/session.jsonl"
+	if err := WriteShareJSONL(m, path, "sys", nil); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	if strings.Contains(text, side.ID) {
+		t.Fatalf("share includes other branch %s\n%s", side.ID, text)
+	}
+	if !strings.Contains(text, current.ID) {
+		t.Fatalf("share missing current branch\n%s", text)
+	}
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	var last map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil {
+		t.Fatal(err)
+	}
+	if last["customType"] != "pigo.share" || last["parentId"] != current.ID {
+		t.Fatalf("last=%v", last)
+	}
+}
+
 func TestRedactSecretsStripsKeys(t *testing.T) {
 	in := []byte(`{"text":"sk-ant-api03-abcdefghijklmnop","hdr":"Bearer abcdefghijklmnop","apiKey":"secret-value-here"}`)
 	got := string(redactSecrets(in))
