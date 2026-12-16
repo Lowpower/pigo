@@ -27,7 +27,8 @@ copies history up to a chosen entry.
 
 ## Export and share
 
-- `--export <session.jsonl> [out.html]`, `/export`, RPC `export_html` — themed HTML
+- `--export <session.jsonl> [out.html]`, `/export file.html`, RPC `export_html` — themed HTML
+- `/export` and `/export file.jsonl` — current branch as JSONL. No path uses `session-<timestamp>.jsonl`
 - `/share` — destination from `sessionShareDestination` (`auto` by default: Radius when authenticated, otherwise a private `gh` gist). `gist` always uses a gist. `radius` requires Radius authentication and does not fall back
 
 HTML themes live next to the exporter (`light` / `dark`).
