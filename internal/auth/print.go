@@ -83,6 +83,7 @@ type CheckResult struct {
 	Provider    string `json:"provider"`
 	Reason      string `json:"reason,omitempty"`
 	AuthType    string `json:"authType,omitempty"`
+	Source      string `json:"source,omitempty"`
 	Credentials string `json:"credentials,omitempty"`
 }
 
@@ -110,19 +111,21 @@ func CheckProvider(ctx context.Context, agentDir, provider string, refresh, incl
 		if res == nil {
 			return CheckResult{Status: "not_ready", Provider: provider, Reason: "credentials_not_configured"}
 		}
-		out := CheckResult{Status: "ready", Provider: provider, AuthType: chk.Type}
+		out := CheckResult{Status: "ready", Provider: provider, AuthType: chk.Type, Source: chk.Source}
 		if includeCreds {
 			out.Credentials = Secret(res)
 		}
 		return out
 	}
-	out := CheckResult{Status: "ready", Provider: provider, AuthType: chk.Type}
+	out := CheckResult{Status: "ready", Provider: provider, AuthType: chk.Type, Source: chk.Source}
 	if includeCreds {
 		c, ok, _ := s.Read(provider)
 		if ok && c.Type == TypeOAuth {
 			out.Credentials = c.Access
 		} else if ok {
 			out.Credentials = c.Key
+		} else if secret, ok := modelsJSONStaticSecret(provider); ok {
+			out.Credentials = secret
 		}
 	}
 	return out

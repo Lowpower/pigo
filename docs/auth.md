@@ -16,6 +16,8 @@ See [providers.md](providers.md).
 
 `check` flags: `--json`, `--credentials`, `--no-refresh`.
 
+Credential order for an API key is `--api-key`, then `auth.json`, then `models.json` `apiKey`, then the provider's environment variables. `pigo auth check` reports a `models.json` key as `api_key` with source `models.json`. A `!command` value counts as configured and is not run. `--no-refresh` does not run it. `--credentials` without `--no-refresh` prints the resolved key.
+
 ## Built-in login targets
 
 API key (env in parentheses): `anthropic` (`ANTHROPIC_API_KEY` and related),

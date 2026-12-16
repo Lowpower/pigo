@@ -11,9 +11,9 @@ var (
 	userJSONAuthIDs = map[string]bool{}
 )
 
-// RegisterUserJSON adds API-key auth for unknown models.json provider ids.
-// Builtin auth entries are left unchanged. models.json apiKey is used when
-// auth.json has no credential for that id.
+// RegisterUserJSON adds API-key login for unknown models.json provider ids.
+// Builtin auth entries are left unchanged. A models.json apiKey is resolved
+// for every provider after auth.json and before environment variables.
 func RegisterUserJSON() {
 	userJSONAuthMu.Lock()
 	defer userJSONAuthMu.Unlock()
@@ -31,18 +31,11 @@ func RegisterUserJSON() {
 			continue
 		}
 		id := p.ID
-		key := p.APIKey
 		registerProvider(Provider{
 			ID: id,
 			APIKey: &APIKeyHandler{
 				Name:  id + " API key",
 				Login: promptAPIKey(id + " API key"),
-				Resolve: func() *Result {
-					if key == "" {
-						return nil
-					}
-					return &Result{Auth: ModelAuth{APIKey: key}, Source: "models.json"}
-				},
 			},
 		})
 		userJSONAuthIDs[id] = true

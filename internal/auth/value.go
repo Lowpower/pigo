@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"regexp"
@@ -28,11 +29,46 @@ func IsCommandConfigValue(config string) bool {
 }
 
 // ResolveConfigValue interpolates $ENV / ${ENV} or runs a !command.
+// Command output is cached for the process. auth.json uses this path.
 func ResolveConfigValue(config string, env map[string]string) string {
 	if strings.HasPrefix(config, "!") {
 		return executeCommand(config)
 	}
 	return resolveTemplate(parseTemplate(config), env)
+}
+
+// ResolveConfigValueUncached resolves a models.json apiKey or header value.
+// A leading !command runs on every call. A missing environment variable is an error.
+func ResolveConfigValueUncached(config string, env map[string]string) (string, error) {
+	if strings.HasPrefix(config, "!") {
+		return executeCommandUncached(config)
+	}
+	missing := missingConfigEnv(config, env)
+	if len(missing) == 1 {
+		return "", fmt.Errorf("missing environment variable %s", missing[0])
+	}
+	if len(missing) > 1 {
+		return "", fmt.Errorf("missing environment variables %s", strings.Join(missing, ", "))
+	}
+	return resolveTemplate(parseTemplate(config), env), nil
+}
+
+func missingConfigEnv(config string, env map[string]string) []string {
+	if strings.HasPrefix(config, "!") {
+		return nil
+	}
+	var missing []string
+	seen := map[string]bool{}
+	for _, part := range parseTemplate(config) {
+		if part.literal || seen[part.value] {
+			continue
+		}
+		seen[part.value] = true
+		if _, ok := lookupEnv(part.value, env); !ok {
+			missing = append(missing, part.value)
+		}
+	}
+	return missing
 }
 
 // ClearConfigValueCache is for tests.
@@ -53,18 +89,33 @@ func executeCommand(commandConfig string) string {
 	}
 	commandCacheMu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "sh", "-c", commandConfig[1:]).Output()
-	val := strings.TrimSpace(string(out))
+	val, err := executeCommandUncached(commandConfig)
 	commandCacheMu.Lock()
 	defer commandCacheMu.Unlock()
 	if err != nil || val == "" {
 		commandCache[commandConfig] = nil
 		return ""
 	}
-	commandCache[commandConfig] = &val
+	cached := val
+	commandCache[commandConfig] = &cached
 	return val
+}
+
+func executeCommandUncached(commandConfig string) (string, error) {
+	if len(commandConfig) < 2 {
+		return "", fmt.Errorf("command produced no output")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "sh", "-c", commandConfig[1:]).Output()
+	if err != nil {
+		return "", err
+	}
+	val := strings.TrimSpace(string(out))
+	if val == "" {
+		return "", fmt.Errorf("command produced no output")
+	}
+	return val, nil
 }
 
 func parseTemplate(config string) []templatePart {

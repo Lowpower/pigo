@@ -132,7 +132,7 @@ when the file is loaded.
 }
 ```
 
-`headers` on a provider are sent on Codex requests for every model of that provider, including models not listed under `models`. `headers` on a model replace that model's header map. On a Codex request, a non-empty model header overrides the provider header of the same name, ignoring letter case. An empty value does not remove a header. `originator` and `User-Agent` stay at pigo's defaults when both layers omit them. Other providers do not read these `headers`.
+`headers` on a provider are sent on every request for that provider, including chat, image, and classifier calls, and including models not listed under `models`. `headers` on a model replace that model's header map. A non-empty model header overrides the provider header of the same name, ignoring letter case. An empty value does not remove a header. On a Codex request, `originator` and `User-Agent` stay at pigo's defaults when both layers omit them. `apiKey` and these header values accept a literal, `$NAME`, `${NAME}`, or a leading `!command`. The command runs when the request is sent and its output is not cached. A builtin provider uses `apiKey` when `auth.json` has no credential for that id, before the provider's environment variables. A missing variable or a failed command does not fall through to those variables.
 
 ```json
 {
@@ -167,9 +167,10 @@ Images already in history are not rewritten when you switch models. With no `res
 ```
 
 Unknown provider ids are registered, including API-key auth. `apiKey` in
-`models.json`, or the same id in `auth.json`, is enough for `--list-models` and
-requests. Overlaying a custom gateway onto a builtin id such as `openai` still
-merges catalogs; prefer a distinct provider id. See [providers.md](providers.md).
+`models.json` works for those ids and for builtin providers. The same id in
+`auth.json` still wins. Either one is enough for `--list-models` and requests.
+Overlaying a custom gateway onto a builtin id such as `openai` still merges
+catalogs; prefer a distinct provider id. See [providers.md](providers.md).
 
 ## modelOverrides
 
@@ -182,7 +183,7 @@ The patch is applied after `models` entries. `/model`, `--list-models`, the cont
 - `cost` replaces only the prices you set. `tiers`, when present, replaces the whole tier list.
 - `inputLimits` and `samplingParamsByThinkingLevel` merge with the current model.
 - `compat` merges per field. `openRouterRouting`, `vercelGatewayRouting`, `chatTemplateKwargs`, and `chatTemplateArgs` merge one level deeper.
-- `headers` sit under headers from a `models` entry. The `models` value wins for the same name, ignoring letter case. An empty value does not remove a header. `id`, `api`, `baseUrl`, and `type` are not override fields.
+- `headers` sit under headers from a `models` entry and are sent on the request. The `models` value wins for the same name, ignoring letter case. An empty value does not remove a header. Values use the same `$NAME`, `${NAME}`, and `!command` rules as provider headers. `id`, `api`, `baseUrl`, and `type` are not override fields.
 
 ```json
 {
