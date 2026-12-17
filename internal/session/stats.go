@@ -58,9 +58,11 @@ type ContextUsage struct {
 }
 
 // CollectStats walks session entries. contextMsgs is the live branch used for
-// contextUsage (typically RestoreAIMessages). contextWindow 0 omits contextUsage.
-// system and tools are counted only when the transcript has no valid assistant
-// usage; pass them from the engine. Callers without a prompt pass "" and nil.
+// contextUsage (typically the model-facing transcript). contextWindow 0 omits
+// contextUsage. system and tools are counted when the transcript has no valid
+// assistant usage, and when that usage is older than the latest context_edit
+// or compaction on the session. Pass them from the engine. Callers without a
+// prompt pass "" and nil.
 func CollectStats(m *Manager, contextMsgs []ai.Message, contextWindow int, system string, tools []ai.Tool) Stats {
 	s := Stats{}
 	if m != nil {
@@ -115,7 +117,12 @@ func CollectStats(m *Manager, contextMsgs []ai.Message, contextWindow int, syste
 		}
 	}
 	if contextWindow > 0 {
-		tok := compaction.ContextTokens(contextMsgs, system, tools)
+		var tok int
+		if m != nil {
+			tok = ContextOccupancy(m.GetBranch(""), contextMsgs, system, tools)
+		} else {
+			tok = compaction.ContextTokens(contextMsgs, system, tools)
+		}
 		pct := 0.0
 		if contextWindow > 0 {
 			pct = float64(tok) / float64(contextWindow) * 100

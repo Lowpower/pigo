@@ -529,12 +529,13 @@ func (e *Engine) gatedStream(fn ai.StreamFn) ai.StreamFn {
 
 // clampRequestMaxTokens limits this request's output to the room left in the
 // window. The estimate counts provider usage first, then unmetered text at
-// 3.5 characters per token. A caller MaxTokens is the cap; otherwise the
-// catalog output limit is. Neither means the field stays unset.
+// 3.5 characters per token. Compaction occupancy uses ceil(chars/4) instead.
+// A caller MaxTokens is the cap; otherwise the catalog output limit is.
+// Neither means the field stays unset.
 func (e *Engine) clampRequestMaxTokens(req ai.Context, opts ai.Options) int {
 	return clampMaxTokensToContext(
 		e.requestContextWindow(opts),
-		compaction.ContextTokens(req.Messages, req.System, req.Tools),
+		compaction.OutputContextTokens(req.Messages, req.System, req.Tools),
 		e.requestOutputCap(opts),
 	)
 }

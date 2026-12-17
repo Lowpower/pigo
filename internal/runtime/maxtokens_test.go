@@ -108,7 +108,7 @@ func TestGatedStreamClampsMaxTokensOnFakeServer(t *testing.T) {
 	if !ok {
 		t.Fatalf("max_tokens = %#v", payloads[0]["max_tokens"])
 	}
-	estimated := compaction.ContextTokens(req.Messages, req.System, req.Tools)
+	estimated := compaction.OutputContextTokens(req.Messages, req.System, req.Tools)
 	if estimated != 3000 {
 		t.Fatalf("estimated = %d, want 3000 (usage, not the assistant text)", estimated)
 	}
