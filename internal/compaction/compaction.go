@@ -55,17 +55,27 @@ func DefaultSettings() Settings {
 }
 
 // estimatedImageChars is the fixed per-image stand-in (pi's ESTIMATED_IMAGE_CHARS).
-// Token count is ceil(estimatedImageChars/3.5).
+// Compaction divides that stand-in by 4. The output cap divides it by 3.5.
 const estimatedImageChars = 4800
 
-// EstimateTokens approximates a message's token count as ceil(chars/3.5).
+// EstimateTokens approximates a message's token count as ceil(chars/4).
 // Assistant messages include thinking and tool-call arguments. Each image adds
 // estimatedImageChars. Display text (Message.Text) stays text-only.
+// The output cap uses OutputContextTokens, which keeps ceil(chars/3.5).
 func EstimateTokens(m ai.Message) int {
-	return estimateTextTokens(estimateChars(m))
+	return compactionTokens(estimateChars(m))
+}
+
+// compactionTokens is ceil(chars/4), the compaction and context-occupancy estimate.
+func compactionTokens(chars int) int {
+	if chars <= 0 {
+		return 0
+	}
+	return (chars + 3) / 4
 }
 
 // estimateTextTokens is ceil(chars/3.5), computed as ceil(2*chars/7).
+// It is only for the output cap. Compaction uses compactionTokens.
 func estimateTextTokens(chars int) int {
 	if chars <= 0 {
 		return 0
@@ -110,23 +120,62 @@ func EstimateContextTokens(msgs []ai.Message) int {
 	return total
 }
 
-// ContextTokens is the current context occupancy. A valid assistant usage
+// ContextTokens is the compaction occupancy. A valid assistant usage
 // (non-aborted, non-error, non-zero) is the baseline; messages after it are
-// estimated. System prompt and tool definitions are included only when no
-// usage is available, because a real usage already counted them.
+// estimated at ceil(chars/4). System prompt and tool definitions are included
+// only when no usage is available, because a real usage already counted them.
+// A later context_edit or compaction can make that usage stale. Callers that
+// can see the session branch use ReestimateContextTokens in that case.
 func ContextTokens(msgs []ai.Message, system string, tools []ai.Tool) int {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		usage, ok := validUsage(msgs[i])
-		if !ok {
+	return contextTokens(msgs, system, tools, compactionTokens)
+}
+
+// OutputContextTokens is the occupancy used to clamp max output tokens.
+// It follows the same usage rules as ContextTokens, but unmetered text is
+// estimated at ceil(chars/3.5).
+func OutputContextTokens(msgs []ai.Message, system string, tools []ai.Tool) int {
+	return contextTokens(msgs, system, tools, estimateTextTokens)
+}
+
+// ReestimateContextTokens ignores provider usage. The system prompt and tool
+// definitions are counted once at ceil(chars/4). System-role messages are
+// skipped so they are not counted again. Every other message is estimated.
+func ReestimateContextTokens(msgs []ai.Message, system string, tools []ai.Tool) int {
+	total := compactionTokens(overheadChars(system, tools))
+	for _, m := range msgs {
+		if m.Role == ai.RoleSystem {
 			continue
 		}
-		total := usageTokens(usage)
+		total += EstimateTokens(m)
+	}
+	return total
+}
+
+// LastValidUsageIndex is the newest assistant message with usable provider
+// usage. It is -1 when every assistant usage is missing, zero, aborted, or
+// an error.
+func LastValidUsageIndex(msgs []ai.Message) int {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if _, ok := validUsage(msgs[i]); ok {
+			return i
+		}
+	}
+	return -1
+}
+
+func contextTokens(msgs []ai.Message, system string, tools []ai.Tool, convert func(int) int) int {
+	if i := LastValidUsageIndex(msgs); i >= 0 {
+		total := usageTokens(msgs[i].Assistant.Usage)
 		for _, m := range msgs[i+1:] {
-			total += EstimateTokens(m)
+			total += convert(estimateChars(m))
 		}
 		return total
 	}
-	return EstimateContextTokens(msgs) + estimateOverhead(system, tools)
+	total := 0
+	for _, m := range msgs {
+		total += convert(estimateChars(m))
+	}
+	return total + convert(overheadChars(system, tools))
 }
 
 func validUsage(m ai.Message) (ai.Usage, bool) {
@@ -150,14 +199,14 @@ func usageTokens(u ai.Usage) int {
 	return u.Input + u.Output + u.CacheRead + u.CacheWrite
 }
 
-func estimateOverhead(system string, tools []ai.Tool) int {
+func overheadChars(system string, tools []ai.Tool) int {
 	chars := len(system)
 	if len(tools) > 0 {
 		if raw, err := json.Marshal(tools); err == nil {
 			chars += len(raw)
 		}
 	}
-	return estimateTextTokens(chars)
+	return chars
 }
 
 // ShouldCompact reports whether the context should be compacted:

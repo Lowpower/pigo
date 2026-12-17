@@ -7,8 +7,16 @@ pigo has two summarizers:
 | Compaction | Estimated context exceeds the threshold, or `/compact` | Replace older messages with a checkpoint |
 | Branch summary | `/tree` navigation when a summary is requested | Keep context from the branch being left |
 
-Token estimates are `ceil(chars/3.5)`. Compaction runs when
-`contextTokens > contextWindow - reserveTokens`.
+Compaction estimates each message as `ceil(chars/4)`. That estimate is the
+cut, the threshold, `tokensBefore`, the post-compaction estimate, and the
+context percentage. A provider usage total is used when its message is newer
+than the latest `context_edit` or `compaction` on the branch. Otherwise the
+system prompt, tool definitions, and every non-system message are estimated
+again. The output cap uses a separate estimate, `ceil(chars/3.5)`, then keeps
+4096 tokens of room under the window. Images still stand in for 4800
+characters in both estimates.
+
+Compaction runs when `contextTokens > contextWindow - reserveTokens`.
 
 ## Settings (defaults)
 

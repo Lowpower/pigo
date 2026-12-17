@@ -1,10 +1,12 @@
 package session
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/Lowpower/pigo/internal/ai"
+	"github.com/Lowpower/pigo/internal/compaction"
 	"github.com/Lowpower/pigo/internal/models"
 )
 
@@ -273,13 +275,13 @@ func TestCollectStatsContextUsesUsage(t *testing.T) {
 		{Role: ai.RoleToolResult, Content: "abcdefgh"},
 	}
 	got := CollectStats(nil, msgs, 200, strings.Repeat("s", 400), nil)
-	if got.ContextUsage == nil || got.ContextUsage.Tokens == nil || *got.ContextUsage.Tokens != 43 {
+	if got.ContextUsage == nil || got.ContextUsage.Tokens == nil || *got.ContextUsage.Tokens != 42 {
 		t.Fatalf("context = %+v", got.ContextUsage)
 	}
 
 	plain := []ai.Message{{Role: ai.RoleUser, Content: "abcd"}}
 	noUsage := CollectStats(nil, plain, 200, "abcd", nil)
-	if noUsage.ContextUsage == nil || noUsage.ContextUsage.Tokens == nil || *noUsage.ContextUsage.Tokens != 4 {
+	if noUsage.ContextUsage == nil || noUsage.ContextUsage.Tokens == nil || *noUsage.ContextUsage.Tokens != 2 {
 		t.Fatalf("no usage = %+v", noUsage.ContextUsage)
 	}
 }
@@ -340,5 +342,30 @@ func TestFormatInfoPerModelAndCacheRebilled(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in:\n%s", want, got)
 		}
+	}
+}
+
+func TestCollectStatsReestimatesAfterContextEdit(t *testing.T) {
+	m := New(t.TempDir(), t.TempDir())
+	user, err := m.AppendMessage("user", map[string]any{"role": "user", "content": "secret-text"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AppendMessage("assistant", &ai.AssistantMessage{
+		Role:       ai.RoleAssistant,
+		StopReason: ai.StopStop,
+		Usage:      ai.Usage{TotalTokens: 50000},
+		Content:    []*ai.Content{{Type: ai.KindText, Text: "hi"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AppendContextEdit(user.ID, json.RawMessage(`"x"`)); err != nil {
+		t.Fatal(err)
+	}
+	msgs := ModelMessages(ContextEntries(m))
+	got := CollectStats(m, msgs, 100000, "abcd", nil)
+	want := compaction.ReestimateContextTokens(msgs, "abcd", nil)
+	if got.ContextUsage == nil || got.ContextUsage.Tokens == nil || *got.ContextUsage.Tokens != want || want >= 1000 {
+		t.Fatalf("context = %+v, want %d", got.ContextUsage, want)
 	}
 }

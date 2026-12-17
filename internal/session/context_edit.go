@@ -76,9 +76,15 @@ func contextEditTarget(e Entry) bool {
 	return false
 }
 
-// ModelMessages is the provider-facing transcript. context_edit entries on the
-// path change this view only; RestoreAIMessages stays the raw transcript.
-func ModelMessages(entries []Entry) []ai.Message {
+// projectedMessage is one model-facing message and the entry that produced it.
+type projectedMessage struct {
+	msg ai.Message
+	id  string
+}
+
+// projectContext applies context_edit entries the same way ModelMessages does
+// and keeps the source entry id for each emitted message.
+func projectContext(entries []Entry) []projectedMessage {
 	latest := map[string]json.RawMessage{}
 	for _, e := range entries {
 		if e.Type != "context_edit" || e.TargetID == "" || e.Replacement == nil {
@@ -86,7 +92,7 @@ func ModelMessages(entries []Entry) []ai.Message {
 		}
 		latest[e.TargetID] = e.Replacement.Raw
 	}
-	out := make([]ai.Message, 0, len(entries))
+	out := make([]projectedMessage, 0, len(entries))
 	for _, e := range entries {
 		if e.Type == "context_edit" {
 			continue
@@ -101,7 +107,20 @@ func ModelMessages(entries []Entry) []ai.Message {
 				msgs[i] = applyContextReplacement(msgs[i], repl)
 			}
 		}
-		out = append(out, msgs...)
+		for _, msg := range msgs {
+			out = append(out, projectedMessage{msg: msg, id: e.ID})
+		}
+	}
+	return out
+}
+
+// ModelMessages is the provider-facing transcript. context_edit entries on the
+// path change this view only; RestoreAIMessages stays the raw transcript.
+func ModelMessages(entries []Entry) []ai.Message {
+	proj := projectContext(entries)
+	out := make([]ai.Message, len(proj))
+	for i, p := range proj {
+		out[i] = p.msg
 	}
 	return out
 }

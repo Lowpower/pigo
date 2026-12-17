@@ -1137,16 +1137,23 @@ func (e *Engine) runCompaction(ctx context.Context, reason string, msgs []ai.Mes
 	}
 	if replacement := asString(hook["compaction"]); replacement != "" {
 		e.emitSession(map[string]any{"type": "compaction_start", "reason": reason})
+		appended := false
 		if e.Opts.Session != nil {
 			if entry, err := e.Opts.Session.AppendCompaction(replacement, keep, tokensBefore, session.CompactionMeta{
 				SystemMessage: e.currentSystemCheckpoint(),
 				FromHook:      true,
 				Usage:         usageFromHook(hook["usage"]),
 			}); err == nil && entry != nil {
+				appended = true
 				e.emitSession(map[string]any{"type": "entry_appended", "entry": entry})
 			}
 		}
 		out := resultOf(msgs, replacement)
+		if appended {
+			// The hook still returns the pre-compaction messages. The token
+			// estimate follows the projection the compaction entry just wrote.
+			out.EstimatedTokensAfter = e.ContextTokens(session.ModelMessages(session.ContextEntries(e.Opts.Session)))
+		}
 		e.emitSession(map[string]any{
 			"type": "compaction_end", "reason": reason,
 			"result": compactPayload(out), "aborted": false, "willRetry": false,
@@ -1173,8 +1180,8 @@ func (e *Engine) runCompaction(ctx context.Context, reason string, msgs []ai.Mes
 	if summary == "" || compacted == nil {
 		compacted = msgs
 	}
-	out := resultOf(compacted, summary)
-	span.SetAttribute("pigo.compaction.tokens_after", out.EstimatedTokensAfter)
+	// Append before measuring the tail. Kept assistant usage still describes
+	// the pre-compaction context, and the new entry is what marks it stale.
 	if summary != "" && e.Opts.Session != nil {
 		files := compaction.CollectFileLists(body[:cut.Index], s.PriorRead, s.PriorModified, s.UsePriorFiles)
 		recorded := usage
@@ -1186,6 +1193,8 @@ func (e *Engine) runCompaction(ctx context.Context, reason string, msgs []ai.Mes
 			e.emitSession(map[string]any{"type": "entry_appended", "entry": entry})
 		}
 	}
+	out := resultOf(compacted, summary)
+	span.SetAttribute("pigo.compaction.tokens_after", out.EstimatedTokensAfter)
 	e.emitSession(map[string]any{
 		"type": "compaction_end", "reason": reason,
 		"result": compactPayload(out), "aborted": false, "willRetry": willRetry,
@@ -1563,11 +1572,17 @@ func (e *Engine) PromptTools() []ai.Tool {
 
 // ContextTokens is the current context occupancy for msgs, including the
 // system prompt and tool definitions when no assistant usage is available.
+// With a session, usage from before the latest context_edit or compaction is
+// discarded and the transcript is estimated at ceil(chars/4).
 func (e *Engine) ContextTokens(msgs []ai.Message) int {
 	if e == nil {
 		return compaction.ContextTokens(msgs, "", nil)
 	}
-	return compaction.ContextTokens(msgs, e.System, e.PromptTools())
+	system, tools := e.System, e.PromptTools()
+	if e.Opts.Session == nil {
+		return compaction.ContextTokens(msgs, system, tools)
+	}
+	return session.ContextOccupancy(e.Opts.Session.GetBranch(""), msgs, system, tools)
 }
 
 // MaybeCompact runs compaction when the estimate exceeds the window.
