@@ -710,6 +710,56 @@ func TestLoopDrainsSteeringQueuedDuringPrepareNextTurn(t *testing.T) {
 	}
 }
 
+func TestLoopSkipsSecondSteeringWhenPending(t *testing.T) {
+	var calls atomic.Int32
+	var queued atomic.Bool
+	var second, third []ai.Message
+	provider := func(ctx context.Context, req ai.Context, _ ai.Options) (*ai.EventStream, error) {
+		switch calls.Add(1) {
+		case 1:
+			return ai.EmitMessage(ctx, toolCallMessage("tu_1", "read", map[string]any{"path": "a"})), nil
+		case 2:
+			second = append([]ai.Message(nil), req.Messages...)
+			return ai.EmitMessage(ctx, textMessage("mid")), nil
+		default:
+			third = append([]ai.Message(nil), req.Messages...)
+			return ai.EmitMessage(ctx, textMessage("done")), nil
+		}
+	}
+	exec := ToolFunc(func(context.Context, ToolCall) (string, bool) { return "file body", false })
+	var polls atomic.Int32
+	Run(context.Background(), provider, ai.Context{
+		Messages: []ai.Message{{Role: ai.RoleUser, Content: "read it"}},
+	}, exec, Config{
+		Model: "test",
+		PrepareNextTurn: func(_ context.Context, msgs []ai.Message) []ai.Message {
+			queued.Store(true)
+			return msgs
+		},
+		Steering: func() []ai.Message {
+			switch polls.Add(1) {
+			case 2:
+				return []ai.Message{{Role: ai.RoleUser, Content: "already"}}
+			default:
+				if queued.CompareAndSwap(true, false) {
+					return []ai.Message{{Role: ai.RoleUser, Content: "during compact"}}
+				}
+				return nil
+			}
+		},
+	}).Collect()
+
+	if !messagesContain(second, "already") {
+		t.Fatalf("second turn missed steering taken before prepare: %+v", second)
+	}
+	if messagesContain(second, "during compact") {
+		t.Fatalf("one-at-a-time delivered two steering messages in one turn: %+v", second)
+	}
+	if !messagesContain(third, "during compact") {
+		t.Fatalf("third turn missed steering left queued during prepare: %+v", third)
+	}
+}
+
 func messagesContain(msgs []ai.Message, text string) bool {
 	for _, m := range msgs {
 		if m.Content == text {

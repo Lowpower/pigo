@@ -278,10 +278,13 @@ func runLoop(ctx context.Context, sf ai.StreamFn, reqCtx ai.Context, exec ToolEx
 				next := cfg.PrepareNextTurn(turnCtx, toAIMessages(transcript))
 				transcript = transcriptFromAI(next)
 				// Compaction runs inside PrepareNextTurn, after this turn's
-				// steering drain. Messages queued during that compaction have
-				// to join the next provider call, not the turn after it.
-				if extra := drainQueue(cfg.Steering); len(extra) > 0 {
-					pending = append(pending, extra...)
+				// steering drain. Poll again only when that drain returned
+				// nothing. One-at-a-time mode already holds one message; a
+				// second poll would deliver two in the same turn.
+				if len(pending) == 0 {
+					if extra := drainQueue(cfg.Steering); len(extra) > 0 {
+						pending = append(pending, extra...)
+					}
 				}
 			}
 		}()
