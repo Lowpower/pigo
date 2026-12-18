@@ -784,6 +784,53 @@ func docsSectionText(dir string) string {
 	}, "\n")
 }
 
+func TestCollectHiddenReadersKeepSkills(t *testing.T) {
+	skill := []skills.Skill{{Name: "demo", Description: "Do the demo", FilePath: "/tmp/SKILL.md"}}
+
+	both := Collect(Options{
+		Tools:    toolsNamed("bash", "read"),
+		Selected: []string{"bash", "read"},
+		Skills:   skill,
+	})
+	if !strings.Contains(both.Get(SectionSkills), "Use the read tool to load a skill's file") {
+		t.Fatalf("declared read should be named:\n%s", both.Get(SectionSkills))
+	}
+
+	bashNamed := Collect(Options{
+		Tools:    toolsNamed("bash", "codemode"),
+		Selected: []string{"read", "bash", "codemode"},
+		Skills:   skill,
+	})
+	if !strings.Contains(bashNamed.Get(SectionSkills), "Use bash to load a skill's file") {
+		t.Fatalf("visible bash should be named:\n%s", bashNamed.Get(SectionSkills))
+	}
+	if strings.Contains(bashNamed.Get(SectionSkills), "Use the read tool") {
+		t.Fatalf("hidden read was named:\n%s", bashNamed.Get(SectionSkills))
+	}
+
+	hidden := Collect(Options{
+		Tools:    toolsNamed("codemode"),
+		Selected: []string{"read", "bash", "codemode"},
+		Skills:   skill,
+	})
+	text := hidden.Get(SectionSkills)
+	if !strings.Contains(text, "Load a skill's file when the task matches its description.") {
+		t.Fatalf("hidden readers dropped skills:\n%s", text)
+	}
+	if strings.Contains(text, "Use the read tool") || strings.Contains(text, "Use bash to load") {
+		t.Fatalf("hidden readers were named:\n%s", text)
+	}
+
+	none := Collect(Options{
+		Tools:    toolsNamed("edit"),
+		Selected: []string{"edit"},
+		Skills:   skill,
+	})
+	if none.Get(SectionSkills) != "" {
+		t.Fatalf("skills without readers: %q", none.Get(SectionSkills))
+	}
+}
+
 func TestBuildInjectsSkillsWithBashOnly(t *testing.T) {
 	got := Build(Options{
 		Skills: []skills.Skill{{Name: "demo", Description: "Do the demo", FilePath: "/tmp/SKILL.md"}},

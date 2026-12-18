@@ -10,8 +10,10 @@ func (e *Engine) promptSections() prompt.SectionSet {
 	var toolDefs []ai.Tool
 	var snippets map[string]string
 	var guidelines map[string][]string
+	var selected []string
 	if e.Tools != nil {
-		toolDefs = e.durableTools()
+		selected = e.modelFacingNames()
+		toolDefs = e.presentTools(e.decorate(e.Tools.AIToolsNamed(selected)))
 		snippets, guidelines = e.Tools.PromptContributions()
 	}
 	return prompt.Collect(prompt.Options{
@@ -23,6 +25,7 @@ func (e *Engine) promptSections() prompt.SectionSet {
 		ProjectTrusted: e.Opts.ProjectTrusted,
 		Skills:         e.Skills,
 		Tools:          toolDefs,
+		Selected:       selected,
 		ToolSnippets:   snippets,
 		ToolGuidelines: guidelines,
 		MCPServers:     e.mcpSection(),

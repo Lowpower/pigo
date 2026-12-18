@@ -429,6 +429,29 @@ func TestFormatForPromptMatchesPiLayout(t *testing.T) {
 	}
 }
 
+func TestFormatForPromptIndirectNamesNoTool(t *testing.T) {
+	got := FormatForPrompt([]Skill{
+		{Name: "demo", Description: "Do the demo", FilePath: "/s/demo/SKILL.md"},
+	}, "indirect")
+	want := "The following skills provide specialized instructions for specific tasks.\n" +
+		"Load a skill's file when the task matches its description.\n" +
+		"When a skill file references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use that absolute path in tool commands.\n" +
+		"\n" +
+		"<available_skills>\n" +
+		"  <skill>\n" +
+		"    <name>demo</name>\n" +
+		"    <description>Do the demo</description>\n" +
+		"    <location>/s/demo/SKILL.md</location>\n" +
+		"  </skill>\n" +
+		"</available_skills>"
+	if got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if strings.Contains(got, "read") || strings.Contains(got, "bash") {
+		t.Fatalf("indirect hint named a tool:\n%s", got)
+	}
+}
+
 func writeSkillFile(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

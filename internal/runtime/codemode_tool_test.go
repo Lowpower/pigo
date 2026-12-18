@@ -262,6 +262,35 @@ func TestReplayToolsDropHiddenNamesInOnlyMode(t *testing.T) {
 	}
 }
 
+func TestOnlyModeKeepsSkillsWithoutNamingReaders(t *testing.T) {
+	agent := t.TempDir()
+	writeSkill(t, agent, "demo", "Do the demo")
+	e, err := New(context.Background(), Options{
+		Cwd:          t.TempDir(),
+		AgentDir:     agent,
+		NoExtensions: true,
+		ToolAllow:    []string{"codemode", "bash", "read"},
+		Config:       config.Config{Codemode: config.CodemodeSettings{Mode: "only"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if !strings.Contains(e.System, "<skills>") || !strings.Contains(e.System, "<name>demo</name>") {
+		t.Fatalf("skills section missing:\n%s", e.System)
+	}
+	if !strings.Contains(e.System, "Load a skill's file when the task matches its description.") {
+		t.Fatalf("hidden readers should keep an unnamed hint:\n%s", e.System)
+	}
+	if strings.Contains(e.System, "Use the read tool to load") || strings.Contains(e.System, "Use bash to load") {
+		t.Fatalf("hidden readers were named:\n%s", e.System)
+	}
+	if strings.Contains(e.System, "- bash:") || strings.Contains(e.System, "- read:") ||
+		strings.Contains(e.System, "PIGO_*") || strings.Contains(e.System, "Use read to examine") {
+		t.Fatalf("hidden tools leaked into tools or rules:\n%s", e.System)
+	}
+}
+
 func TestOnlyModePromptListsCodemodeAlone(t *testing.T) {
 	e, err := New(context.Background(), Options{
 		Cwd:          t.TempDir(),

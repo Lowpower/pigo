@@ -20,6 +20,9 @@ type Options struct {
 	Skills         []skills.Skill
 	// Tools are the declared tools, in order. Hidden tools must be left out.
 	Tools []ai.Tool
+	// Selected are the enabled tool names, including ones hidden from the
+	// declaration. Nil means Tools is both the selected and declared set.
+	Selected []string
 	// ToolSnippets are one-line tool descriptions keyed by tool name. Only
 	// tools with a snippet are listed in the tools section.
 	ToolSnippets map[string]string
@@ -81,7 +84,7 @@ func Collect(opts Options) SectionSet {
 	if !opts.NoContextFiles {
 		s.setTagged(SectionProjectContext, renderProjectContext(loadContextFiles(opts.Cwd, opts.AgentDir)))
 	}
-	if tool := skillFileReadTool(opts.Tools); tool != "" && len(opts.Skills) > 0 {
+	if tool := skillFileReadTool(opts.Tools, opts.Selected); tool != "" && len(opts.Skills) > 0 {
 		s.setTagged(SectionSkills, strings.TrimSpace(skills.FormatForPrompt(opts.Skills, tool)))
 	}
 	if opts.Cwd != "" {
@@ -199,14 +202,26 @@ func renderProjectContext(files []contextFile) string {
 	return strings.Join(parts, "\n\n")
 }
 
-func skillFileReadTool(tools []ai.Tool) string {
+func skillFileReadTool(declared []ai.Tool, selected []string) string {
 	have := map[string]bool{}
-	for _, t := range tools {
+	for _, t := range declared {
 		have[t.Name] = true
 	}
 	for _, name := range []string{"read", "bash"} {
 		if have[name] {
 			return name
+		}
+	}
+	if selected == nil {
+		return ""
+	}
+	chosen := map[string]bool{}
+	for _, name := range selected {
+		chosen[name] = true
+	}
+	for _, name := range []string{"read", "bash"} {
+		if chosen[name] {
+			return "indirect"
 		}
 	}
 	return ""
