@@ -20,6 +20,7 @@ type UpsertSpec struct {
 	Description       string
 	Exposure          string
 	Env               map[string]string
+	Cwd               string
 	Headers           map[string]string
 	OAuthClientID     string
 	OAuthClientSecret string
@@ -78,6 +79,9 @@ func Upsert(path string, spec UpsertSpec) error {
 		}
 		delete(obj, "url")
 		delete(obj, "headers")
+		if spec.Cwd != "" {
+			putJSON(obj, "cwd", spec.Cwd)
+		}
 	}
 	if spec.Description != "" {
 		putJSON(obj, "description", spec.Description)

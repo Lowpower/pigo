@@ -10,7 +10,7 @@ trusted, from `.pigo/mcp.json`. An untrusted project does not read
 ## Commands
 
 ```text
-pigo mcp add <name> -- <command> [args...]
+pigo mcp add <name> [--cwd <dir>] -- <command> [args...]
 pigo mcp add <name> --url <url>
 pigo mcp remove <name>
 pigo mcp list [--json]
@@ -20,8 +20,13 @@ pigo mcp logout <name>
 
 `--local` on add and remove writes `.pigo/mcp.json`. An untrusted project is
 refused. `add` does not connect. `remove` leaves stored OAuth credentials.
-`list --json` reports `resources: true` when a server has resources, not a
-count. `login --timeout` limits the whole sign-in.
+`--cwd` sets the working directory of a stdio server and is stored as given.
+Using it with `--url` or other HTTP flags is an error and does not write the
+file. Omitting `--cwd` leaves a cwd already in the entry.
+`list` exits 1 when the config has an error or an enabled server is not
+connected. `--json` uses the same exit code. Disabled servers and an empty
+config exit 0. `list --json` reports `resources: true` when a server has
+resources, not a count. `login --timeout` limits the whole sign-in.
 
 `--no-mcp` skips MCP for that run. A plain `--tools` list keeps MCP tools.
 If any entry starts with `mcp__`, only the matching MCP tools stay.
