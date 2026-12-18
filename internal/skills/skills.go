@@ -311,7 +311,9 @@ func frontmatterValue(n *yaml.Node) (string, error) {
 // FormatForPrompt renders the skill catalog for the system prompt: a short
 // instruction followed by the <available_skills> XML block. It returns "" when
 // no skill may be invoked by the model.
-// fileReadTool is "read" (default) or "bash".
+// fileReadTool is "read" (default), "bash", or "indirect".
+// "indirect" is a reader that stays enabled but is hidden from the model,
+// so the hint names no tool. An empty value stays "read".
 func FormatForPrompt(skills []Skill, fileReadTool ...string) string {
 	tool := "read"
 	if len(fileReadTool) > 0 && fileReadTool[0] != "" {
@@ -327,8 +329,11 @@ func FormatForPrompt(skills []Skill, fileReadTool ...string) string {
 		return ""
 	}
 	load := "Use the read tool to load a skill's file when the task matches its description."
-	if tool == "bash" {
+	switch tool {
+	case "bash":
 		load = "Use bash to load a skill's file when the task matches its description."
+	case "indirect":
+		load = "Load a skill's file when the task matches its description."
 	}
 	lines := []string{
 		"The following skills provide specialized instructions for specific tasks.",
