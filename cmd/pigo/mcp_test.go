@@ -126,6 +126,164 @@ func TestMCPListJSON(t *testing.T) {
 	}
 }
 
+func TestMCPAddCwd(t *testing.T) {
+	agent := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", agent)
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+
+	root := newRootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"mcp", "add", "demo", "--cwd", "rel/dir", "--", "demo-server"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err, out.String())
+	}
+	got, diags := mcp.Load(agent, cwd, true)
+	if len(diags) != 0 || len(got) != 1 {
+		t.Fatalf("servers=%+v diags=%v", got, diags)
+	}
+	if got[0].Config.Command != "demo-server" || got[0].Config.Cwd != "rel/dir" {
+		t.Fatalf("loaded=%+v", got[0].Config)
+	}
+
+	out.Reset()
+	root = newRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"mcp", "add", "demo", "--", "other-server"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err, out.String())
+	}
+	got, diags = mcp.Load(agent, cwd, true)
+	if len(diags) != 0 || len(got) != 1 || got[0].Config.Command != "other-server" || got[0].Config.Cwd != "rel/dir" {
+		t.Fatalf("cwd not kept: %+v diags=%v", got, diags)
+	}
+}
+
+func TestMCPAddCwdRejectsHTTP(t *testing.T) {
+	agent := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", agent)
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+
+	root := newRootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"mcp", "add", "docs", "--cwd", "/tmp", "--url", "https://mcp.example/mcp"})
+	err := root.Execute()
+	if err == nil || !strings.Contains(err.Error(), "--cwd is only for a stdio server") {
+		t.Fatalf("err=%v out=%s", err, out.String())
+	}
+	if _, statErr := os.Stat(filepath.Join(agent, "mcp.json")); !os.IsNotExist(statErr) {
+		t.Fatalf("mcp.json was written: %v", statErr)
+	}
+
+	out.Reset()
+	root = newRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"mcp", "add", "docs", "--cwd", "/tmp", "--header", "X-Test=1", "--", "demo-server"})
+	err = root.Execute()
+	if err == nil || !strings.Contains(err.Error(), "--cwd is only for a stdio server") {
+		t.Fatalf("header+cwd err=%v out=%s", err, out.String())
+	}
+	if _, statErr := os.Stat(filepath.Join(agent, "mcp.json")); !os.IsNotExist(statErr) {
+		t.Fatalf("mcp.json was written: %v", statErr)
+	}
+}
+
+func TestMCPListExitCode(t *testing.T) {
+	agent := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", agent)
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+
+	body := `{"mcpServers":{"bad":{"command":"pigo-mcp-missing-bin","timeout":1}}}`
+	if err := os.WriteFile(filepath.Join(agent, "mcp.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := newRootCmd()
+	var stdout, stderr bytes.Buffer
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs([]string{"mcp", "list"})
+	err := root.Execute()
+	if cmdExitCode(err) != 1 {
+		t.Fatalf("exit=%d err=%v\nstdout=%s\nstderr=%s", cmdExitCode(err), err, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "bad  failed") {
+		t.Fatalf("stdout=%s", stdout.String())
+	}
+	if strings.Contains(stderr.String(), "Error:") {
+		t.Fatalf("stderr=%s", stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := os.WriteFile(filepath.Join(agent, "mcp.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root = newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs([]string{"mcp", "list", "--json"})
+	err = root.Execute()
+	if cmdExitCode(err) != 1 {
+		t.Fatalf("bad json exit=%d err=%v\nstdout=%s\nstderr=%s", cmdExitCode(err), err, stdout.String(), stderr.String())
+	}
+	if strings.Contains(stdout.String(), "No MCP servers.") || !strings.Contains(stderr.String(), "Warning:") {
+		t.Fatalf("stdout=%s stderr=%s", stdout.String(), stderr.String())
+	}
+	if strings.Contains(stderr.String(), "Error:") {
+		t.Fatalf("stderr=%s", stderr.String())
+	}
+	var entries []mcp.ListEntry
+	if err := json.Unmarshal(stdout.Bytes(), &entries); err != nil {
+		t.Fatal(err, stdout.String())
+	}
+	if len(entries) != 0 {
+		t.Fatalf("entries=%+v", entries)
+	}
+}
+
+func TestMCPAndAuthHelpMentionsExit(t *testing.T) {
+	root := newRootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetArgs([]string{"mcp", "add", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "--cwd") || !strings.Contains(out.String(), "stdio") {
+		t.Fatalf("add help=%s", out.String())
+	}
+
+	out.Reset()
+	root = newRootCmd()
+	root.SetOut(&out)
+	root.SetArgs([]string{"mcp", "list", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Exits 1") {
+		t.Fatalf("list help=%s", out.String())
+	}
+
+	out.Reset()
+	root = newRootCmd()
+	root.SetOut(&out)
+	root.SetArgs([]string{"auth", "check", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Exits 0") {
+		t.Fatalf("check help=%s", out.String())
+	}
+}
+
 func TestNoMCPFlagIsKnown(t *testing.T) {
 	rest, unknown := peelUnknownFlags([]string{"--no-mcp", "-p", "hi"})
 	if len(unknown) != 0 || strings.Join(rest, ",") != "--no-mcp,-p,hi" {

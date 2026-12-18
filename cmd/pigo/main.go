@@ -53,7 +53,7 @@ func main() {
 	extraFlags = unknown
 	os.Args = append([]string{os.Args[0]}, rest...)
 	if err := newRootCmd().Execute(); err != nil {
-		os.Exit(1)
+		os.Exit(exitStatus(err))
 	}
 }
 
@@ -700,25 +700,26 @@ func newAuthCmd() *cobra.Command {
 	check := &cobra.Command{
 		Use:   "check",
 		Short: "check whether a provider is authenticated",
+		Long:  "Check whether a provider is authenticated. Exits 0 when ready, 1 when not ready, and 2 when invalid or the command itself fails.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := loadUserModels(); err != nil {
-				return err
+				return exitCoded(2, err)
 			}
 			provider, err := authProviderFromFlags(cmd)
 			if err != nil {
-				return fmt.Errorf("auth checks require --provider <provider> or --model <model>")
+				return exitCoded(2, fmt.Errorf("auth checks require --provider <provider> or --model <model>"))
 			}
 			asJSON, _ := cmd.Flags().GetBool("json")
 			showCreds, _ := cmd.Flags().GetBool("credentials")
 			noRefresh, _ := cmd.Flags().GetBool("no-refresh")
 			res := auth.CheckProvider(cmd.Context(), config.DefaultConfigDir(), provider, !noRefresh, showCreds)
 			if asJSON {
-				b, _ := json.Marshal(res)
-				fmt.Fprintln(cmd.OutOrStdout(), string(b))
-			} else {
-				if res.Status != "ready" {
-					return fmt.Errorf("%s: %s", provider, res.Reason)
+				b, err := json.Marshal(res)
+				if err != nil {
+					return exitCoded(2, err)
 				}
+				fmt.Fprintln(cmd.OutOrStdout(), string(b))
+			} else if res.Status == "ready" {
 				if res.Source != "" {
 					fmt.Fprintf(cmd.OutOrStdout(), "%s: ok (%s, %s)\n", provider, res.AuthType, res.Source)
 				} else {
@@ -727,11 +728,17 @@ func newAuthCmd() *cobra.Command {
 				if showCreds && res.Credentials != "" {
 					fmt.Fprintln(cmd.OutOrStdout(), res.Credentials)
 				}
+			} else {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", provider, res.Reason)
 			}
-			if res.Status != "ready" {
-				return fmt.Errorf("%s: %s", provider, res.Reason)
+			switch res.Status {
+			case "ready":
+				return nil
+			case "not_ready":
+				return finishCoded(cmd, exitQuiet(1))
+			default:
+				return finishCoded(cmd, exitQuiet(2))
 			}
-			return nil
 		},
 	}
 	check.Flags().String("provider", "", "provider id")

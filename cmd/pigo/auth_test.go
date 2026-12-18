@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -168,5 +169,86 @@ func TestAuthCheckNoRefreshSkipsModelsJSONCommand(t *testing.T) {
 	}
 	if _, err := os.Stat(log); !os.IsNotExist(err) {
 		t.Fatal("no-refresh executed the command")
+	}
+}
+
+func TestAuthCheckExitCodes(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", dir)
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Cleanup(models.ClearOverlays)
+
+	root := newRootCmd()
+	var stdout, stderr bytes.Buffer
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs([]string{"auth", "check", "--provider", "openai", "--json"})
+	err := root.Execute()
+	if cmdExitCode(err) != 1 {
+		t.Fatalf("not_ready exit=%d err=%v stdout=%s stderr=%s", cmdExitCode(err), err, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"status":"not_ready"`) || strings.Contains(stderr.String(), "Error:") {
+		t.Fatalf("stdout=%s stderr=%s", stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	body := []byte(`{"providers":{"openai":{"apiKey":"!false"}}}`)
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root = newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs([]string{"auth", "check", "--provider", "openai"})
+	err = root.Execute()
+	if cmdExitCode(err) != 2 {
+		t.Fatalf("invalid exit=%d err=%v stdout=%s stderr=%s", cmdExitCode(err), err, stdout.String(), stderr.String())
+	}
+	if strings.TrimSpace(stdout.String()) != "openai: invalid_state" || strings.Contains(stderr.String(), "Error:") {
+		t.Fatalf("stdout=%q stderr=%s", stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root = newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs([]string{"auth", "check", "--provider", "openai"})
+	err = root.Execute()
+	if cmdExitCode(err) != 2 || !strings.Contains(stderr.String(), "Error:") {
+		t.Fatalf("broken models.json exit=%d err=%v stderr=%s", cmdExitCode(err), err, stderr.String())
+	}
+
+	if err := os.Remove(filepath.Join(dir, "models.json")); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	root = newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs([]string{"auth", "check"})
+	err = root.Execute()
+	if cmdExitCode(err) != 2 || !strings.Contains(stderr.String(), "auth checks require") {
+		t.Fatalf("missing provider exit=%d err=%v stderr=%s", cmdExitCode(err), err, stderr.String())
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	root = newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs([]string{"auth", "print-api-key", "--provider", "openai"})
+	err = root.Execute()
+	var coded *exitError
+	if err == nil || errors.As(err, &coded) || cmdExitCode(err) != 1 {
+		t.Fatalf("print-api-key err=%v coded=%v", err, coded)
 	}
 }

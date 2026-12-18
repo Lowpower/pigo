@@ -42,6 +42,8 @@ type mcpAddFlags struct {
 	headers     []string
 	env         []string
 	local       bool
+	cwd         string
+	cwdSet      bool
 }
 
 func newMCPAddCmd() *cobra.Command {
@@ -51,6 +53,7 @@ func newMCPAddCmd() *cobra.Command {
 		Short: "add or replace an MCP server in mcp.json",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			f.cwdSet = cmd.Flags().Changed("cwd")
 			return runMCPAdd(cmd.OutOrStdout(), f, args)
 		},
 	}
@@ -64,6 +67,7 @@ func newMCPAddCmd() *cobra.Command {
 	cmd.Flags().StringVar(&f.bearer, "bearer-token-env-var", "", "env var holding a bearer token")
 	cmd.Flags().StringArrayVar(&f.headers, "header", nil, "HTTP header key=value (repeatable)")
 	cmd.Flags().StringArrayVar(&f.env, "env", nil, "stdio environment key=value (repeatable)")
+	cmd.Flags().StringVar(&f.cwd, "cwd", "", "working directory for a stdio server")
 	cmd.Flags().BoolVar(&f.local, "local", false, "write .pigo/mcp.json instead of the user file")
 	return cmd
 }
@@ -87,6 +91,9 @@ func runMCPAdd(out io.Writer, f mcpAddFlags, args []string) error {
 		BearerTokenEnvVar: f.bearer,
 	}
 	httpFlags := f.clientID != "" || f.secret != "" || f.clientName != "" || f.callback != 0 || f.bearer != "" || len(f.headers) > 0
+	if f.cwdSet && (spec.URL != "" || httpFlags) {
+		return fmt.Errorf("--cwd is only for a stdio server")
+	}
 	if spec.URL == "" {
 		if httpFlags {
 			return fmt.Errorf("HTTP flags require --url")
@@ -96,6 +103,9 @@ func runMCPAdd(out io.Writer, f mcpAddFlags, args []string) error {
 		}
 		spec.Command = args[1]
 		spec.Args = append([]string(nil), args[2:]...)
+		if f.cwdSet {
+			spec.Cwd = f.cwd
+		}
 		env, err := parsePairs(f.env)
 		if err != nil {
 			return err
@@ -150,9 +160,10 @@ func newMCPListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "connect to enabled MCP servers and print their status",
+		Long:  "Connect to enabled MCP servers and print their status. Exits 1 when the config has an error or an enabled server is not connected.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runMCPList(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), asJSON)
+			return finishCoded(cmd, runMCPList(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), asJSON))
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
@@ -176,23 +187,38 @@ func runMCPList(ctx context.Context, out, errw io.Writer, asJSON bool) error {
 			return err
 		}
 		fmt.Fprintf(out, "%s\n", b)
-		return nil
-	}
-	if len(entries) == 0 {
-		fmt.Fprintln(out, "No MCP servers.")
-		return nil
-	}
-	for _, entry := range entries {
-		line := entry.Name + "  " + entry.Status + "  " + entry.Exposure
-		if entry.Resources {
-			line += "  resources"
+	} else if len(entries) == 0 {
+		if len(diags) == 0 {
+			fmt.Fprintln(out, "No MCP servers.")
 		}
-		if entry.Error != "" {
-			line += "  " + entry.Error
+	} else {
+		for _, entry := range entries {
+			line := entry.Name + "  " + entry.Status + "  " + entry.Exposure
+			if entry.Resources {
+				line += "  resources"
+			}
+			if entry.Error != "" {
+				line += "  " + entry.Error
+			}
+			fmt.Fprintln(out, line)
 		}
-		fmt.Fprintln(out, line)
+	}
+	if mcpListFailed(diags, entries) {
+		return exitQuiet(1)
 	}
 	return nil
+}
+
+func mcpListFailed(diags []mcp.Diagnostic, entries []mcp.ListEntry) bool {
+	if len(diags) > 0 {
+		return true
+	}
+	for _, entry := range entries {
+		if entry.Status != "ready" && entry.Status != "disabled" {
+			return true
+		}
+	}
+	return false
 }
 
 func newMCPLoginCmd() *cobra.Command {
