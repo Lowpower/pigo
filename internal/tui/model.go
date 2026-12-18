@@ -1227,7 +1227,7 @@ func (m Model) handleSlash(cmd slash.Command) (tea.Model, tea.Cmd) {
 			return note("no session to export")
 		}
 		dest := strings.TrimSpace(cmd.Rest)
-		if dest == "" || strings.HasSuffix(strings.ToLower(dest), ".html") {
+		if strings.HasSuffix(strings.ToLower(dest), ".html") {
 			opts := session.HTMLOptions{
 				OutputPath: dest,
 				ThemeName:  m.cfg.Theme,
@@ -1247,10 +1247,11 @@ func (m Model) handleSlash(cmd slash.Command) (tea.Model, tea.Cmd) {
 			}
 			return note("exported html: " + path)
 		}
-		if err := session.ExportJSONL(m.engine.Opts.Session, dest); err != nil {
+		path, err := session.ExportJSONL(m.engine.Opts.Session, dest)
+		if err != nil {
 			return note("export error: " + err.Error())
 		}
-		return note("exported jsonl: " + dest)
+		return note("exported jsonl: " + path)
 	case "clone":
 		if m.engine == nil || m.engine.Opts.Session == nil {
 			return note("no session to clone")

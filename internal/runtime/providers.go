@@ -119,6 +119,8 @@ func (e *Engine) installProvider(h *ext.Host, id string, args map[string]any) {
 	e.mu.Unlock()
 
 	spec := withBuiltinImageModels(parseProviderSpec(id, args))
+	providerHeaders := stringMap(args["headers"])
+	modelHeaders := extensionModelHeaders(args["models"])
 	if asBool(args["refreshModels"]) {
 		host := h
 		spec.RefreshModels = func(store models.CatalogStore) error {
@@ -127,20 +129,24 @@ func (e *Engine) installProvider(h *ext.Host, id string, args map[string]any) {
 				return err
 			}
 			var modelsOut []models.Model
+			raw := make([]any, 0, len(list))
 			for _, m := range list {
 				modelsOut = append(modelsOut, modelFromMap(id, m))
+				raw = append(raw, m)
 			}
 			if store != nil {
 				_ = store.Write(id, models.StoreEntry{Models: modelsOut})
 			}
+			models.SetExtensionHeaders(id, providerHeaders, extensionModelHeaders(raw))
 			models.SetRemoteOverlay(id, modelsOut)
 			return nil
 		}
 	}
 	models.RegisterProvider(spec)
+	models.SetExtensionHeaders(id, providerHeaders, modelHeaders)
 
 	key := expandEnvRef(asString(args["apiKey"]))
-	headers := stringMap(args["headers"])
+	headers := providerHeaders
 	baseURL := asString(args["baseUrl"])
 	if stream {
 		e.mu.Lock()
@@ -181,6 +187,7 @@ func (e *Engine) installProvider(h *ext.Host, id string, args map[string]any) {
 }
 
 func (e *Engine) dropProvider(id string) {
+	models.ClearExtensionHeaders(id)
 	e.mu.Lock()
 	b, ok := e.providerBackup[id]
 	delete(e.extProviderIDs, id)
@@ -246,6 +253,33 @@ func withBuiltinImageModels(spec models.ProviderSpec) models.ProviderSpec {
 		}
 	}
 	return spec
+}
+
+func extensionModelHeaders(raw any) map[string]map[string]string {
+	list, _ := raw.([]any)
+	if len(list) == 0 {
+		return nil
+	}
+	out := map[string]map[string]string{}
+	for _, item := range list {
+		m, _ := item.(map[string]any)
+		if m == nil {
+			continue
+		}
+		id := asString(m["id"])
+		if id == "" {
+			id = asString(m["name"])
+		}
+		headers := stringMap(m["headers"])
+		if id == "" || len(headers) == 0 {
+			continue
+		}
+		out[models.ExtensionHeaderKey(asString(m["type"]), id)] = headers
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func modelFromMap(provider string, m map[string]any) models.Model {
@@ -495,12 +529,13 @@ func (e *Engine) gatedStream(fn ai.StreamFn) ai.StreamFn {
 
 // clampRequestMaxTokens limits this request's output to the room left in the
 // window. The estimate counts provider usage first, then unmetered text at
-// 3.5 characters per token. A caller MaxTokens is the cap; otherwise the
-// catalog output limit is. Neither means the field stays unset.
+// 3.5 characters per token. Compaction occupancy uses ceil(chars/4) instead.
+// A caller MaxTokens is the cap; otherwise the catalog output limit is.
+// Neither means the field stays unset.
 func (e *Engine) clampRequestMaxTokens(req ai.Context, opts ai.Options) int {
 	return clampMaxTokensToContext(
 		e.requestContextWindow(opts),
-		compaction.ContextTokens(req.Messages, req.System, req.Tools),
+		compaction.OutputContextTokens(req.Messages, req.System, req.Tools),
 		e.requestOutputCap(opts),
 	)
 }
