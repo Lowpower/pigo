@@ -99,7 +99,7 @@ func spawnLoadout(t *testing.T, kind string) *ext.Host {
 func engineFromHost(h *ext.Host) *Engine {
 	var ts []tools.Tool
 	for _, info := range h.ToolInfos() {
-		ts = append(ts, wrapExt(h, info.Name, info.Description, info.Schema))
+		ts = append(ts, wrapExt(h, info))
 	}
 	e := &Engine{
 		Hosts: []*ext.Host{h},

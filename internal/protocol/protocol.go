@@ -16,7 +16,7 @@ const (
 	TypeHello                  = "hello"                    // ext -> host: announce { ExtName, APIVersion }
 	TypeReady                  = "ready"                    // host -> ext: handshake accepted
 	TypeInitialized            = "initialized"              // ext -> host: finished registering
-	TypeRegisterTool           = "register_tool"            // ext -> host: { Name, Description, Schema, optional exposure fields }
+	TypeRegisterTool           = "register_tool"            // ext -> host: { Name, Description, Schema, optional exposure and prompt fields }
 	TypeRegisterMCPServer      = "register_mcp_server"      // ext -> host: { Name, Args } same fields as one mcpServers entry
 	TypeRegisterLoadout        = "register_loadout"         // ext -> host: this extension implements prepare_loadout
 	TypeRegisterCommand        = "register_command"         // ext -> host: { Name, Description }
@@ -76,12 +76,14 @@ type Message struct {
 	Schema      map[string]any `json:"schema,omitempty"`
 
 	// Tool registration. Empty exposure means direct.
-	Exposure     string         `json:"exposure,omitempty"`
-	Namespace    string         `json:"namespace,omitempty"`
-	Aliases      []string       `json:"aliases,omitempty"`
-	Annotations  map[string]any `json:"annotations,omitempty"`
-	OutputSchema map[string]any `json:"outputSchema,omitempty"`
-	ReachesTools []string       `json:"reachesTools,omitempty"`
+	Exposure         string         `json:"exposure,omitempty"`
+	Namespace        string         `json:"namespace,omitempty"`
+	Aliases          []string       `json:"aliases,omitempty"`
+	Annotations      map[string]any `json:"annotations,omitempty"`
+	OutputSchema     map[string]any `json:"outputSchema,omitempty"`
+	ReachesTools     []string       `json:"reachesTools,omitempty"`
+	PromptSnippet    string         `json:"promptSnippet,omitempty"`
+	PromptGuidelines []string       `json:"promptGuidelines,omitempty"`
 
 	ID      string         `json:"id,omitempty"`
 	Args    map[string]any `json:"args,omitempty"`

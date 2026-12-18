@@ -74,6 +74,12 @@ That sends `register_mcp_server` during the handshake.
 `ext.Serve` refuses tools whose `Schema` is missing or not `"type": "object"`.
 The host also ignores such `register_tool` frames and notifies an error.
 
+`PromptSnippet` and `PromptGuidelines` on `ToolDef` are optional. A tool is
+listed in the system prompt tools section only when `PromptSnippet` is
+non-empty after it is collapsed to one line. `PromptGuidelines` join the
+rules section. Omit both and the tool stays out of those sections.
+`Description` is still sent with the tool declaration.
+
 `ext.Flag(name)` returns CLI values claimed during handshake. Unknown root
 `--flags` are offered to `register_flag`; leftovers error.
 

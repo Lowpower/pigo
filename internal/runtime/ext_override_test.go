@@ -124,6 +124,45 @@ func runtimeExtHandler(kind string) ext.Handler {
 				Name: "llama", Description: "user llama", Fn: func(string) {},
 			}},
 		}
+	case "prompt-tools":
+		return ext.Handler{
+			Name: "prompt-tools",
+			Tools: []ext.ToolDef{
+				{
+					Name: "listed", Description: "full description of listed",
+					Schema:           map[string]any{"type": "object"},
+					PromptSnippet:    "  Line one\nline  two  ",
+					PromptGuidelines: []string{"  Keep it short  ", "Keep it short", "  ", "Second rule"},
+				},
+				{
+					Name: "rules-only", Description: "full description of rules",
+					Schema:           map[string]any{"type": "object"},
+					PromptGuidelines: []string{"Keep it short", "Use the rules-only tool"},
+				},
+				{
+					Name: "blank", Description: "blank snippet tool",
+					Schema:           map[string]any{"type": "object"},
+					PromptSnippet:    " \n\t ",
+					PromptGuidelines: []string{"Mention the blank tool"},
+				},
+				{
+					Name: "secret", Description: "hidden tool",
+					Schema: map[string]any{"type": "object"}, Exposure: "hidden",
+					PromptSnippet:    "Hidden snippet",
+					PromptGuidelines: []string{"Hidden rule"},
+				},
+			},
+		}
+	case "override-read-prompt":
+		return ext.Handler{
+			Name: "override-read-prompt",
+			Tools: []ext.ToolDef{{
+				Name: "read", Description: "replacement read",
+				Schema:           map[string]any{"type": "object"},
+				PromptSnippet:    "Extension read",
+				PromptGuidelines: []string{"Use the extension read"},
+			}},
+		}
 	default:
 		return ext.Handler{Name: kind}
 	}

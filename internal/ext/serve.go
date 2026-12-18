@@ -58,17 +58,19 @@ type MCPServerDef struct {
 // Fn is the text result. Run, when set, is used instead and may also return
 // structured content and usage.
 type ToolDef struct {
-	Name         string
-	Description  string
-	Schema       map[string]any
-	Exposure     string
-	Namespace    string
-	Aliases      []string
-	Annotations  map[string]any
-	OutputSchema map[string]any
-	ReachesTools []string
-	Fn           func(ctx context.Context, args map[string]any) (string, bool)
-	Run          func(ctx context.Context, args map[string]any) ToolResult
+	Name             string
+	Description      string
+	Schema           map[string]any
+	Exposure         string
+	Namespace        string
+	Aliases          []string
+	Annotations      map[string]any
+	OutputSchema     map[string]any
+	ReachesTools     []string
+	PromptSnippet    string
+	PromptGuidelines []string
+	Fn               func(ctx context.Context, args map[string]any) (string, bool)
+	Run              func(ctx context.Context, args map[string]any) ToolResult
 }
 
 // Handler describes an extension: tools, commands, flags, events, and optional hooks.
@@ -147,6 +149,7 @@ func serveRW(h Handler, in io.Reader, out io.Writer) error {
 			Type: protocol.TypeRegisterTool, Name: t.Name, Description: t.Description, Schema: t.Schema,
 			Exposure: t.Exposure, Namespace: t.Namespace, Aliases: t.Aliases,
 			Annotations: t.Annotations, OutputSchema: t.OutputSchema, ReachesTools: t.ReachesTools,
+			PromptSnippet: t.PromptSnippet, PromptGuidelines: t.PromptGuidelines,
 		}); err != nil {
 			return err
 		}
