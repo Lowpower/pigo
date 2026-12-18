@@ -87,6 +87,53 @@ func TestRegisterToolOptionalFieldsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestRegisterToolPromptFieldsRoundTrip(t *testing.T) {
+	msg := Message{
+		Type: TypeRegisterTool, Name: "lookup", Description: "find",
+		Schema:           map[string]any{"type": "object"},
+		PromptSnippet:    "  Line one\nline two  ",
+		PromptGuidelines: []string{"  Keep it short  ", "Second rule"},
+	}
+	var buf bytes.Buffer
+	if err := WriteMessage(&buf, msg); err != nil {
+		t.Fatal(err)
+	}
+	raw := buf.Bytes()[4:]
+	if !bytes.Contains(raw, []byte(`"promptSnippet"`)) || !bytes.Contains(raw, []byte(`"promptGuidelines"`)) {
+		t.Fatalf("frame = %s", raw)
+	}
+	got, err := ReadMessage(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PromptSnippet != msg.PromptSnippet || len(got.PromptGuidelines) != 2 || got.PromptGuidelines[0] != "  Keep it short  " || got.PromptGuidelines[1] != "Second rule" {
+		t.Fatalf("tool = %+v", got)
+	}
+
+	var empty bytes.Buffer
+	if err := WriteMessage(&empty, Message{Type: TypeRegisterTool, Name: "plain", Description: "find", Schema: map[string]any{"type": "object"}}); err != nil {
+		t.Fatal(err)
+	}
+	bare := empty.Bytes()[4:]
+	if bytes.Contains(bare, []byte("promptSnippet")) || bytes.Contains(bare, []byte("promptGuidelines")) {
+		t.Fatalf("empty prompt fields leaked: %s", bare)
+	}
+	decoded, err := ReadMessage(&empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.PromptSnippet != "" || decoded.PromptGuidelines != nil {
+		t.Fatalf("missing fields = %+v", decoded)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(bare, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := payload["promptSnippet"]; ok {
+		t.Fatalf("payload = %v", payload)
+	}
+}
+
 func TestToolResultStructuredContentRoundTrip(t *testing.T) {
 	cases := []json.RawMessage{
 		json.RawMessage("null"),

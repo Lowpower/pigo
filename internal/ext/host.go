@@ -41,42 +41,48 @@ type Options struct {
 }
 
 type registeredTool struct {
-	name         string
-	description  string
-	schema       map[string]any
-	exposure     string
-	namespace    string
-	aliases      []string
-	annotations  map[string]any
-	outputSchema map[string]any
-	reachesTools []string
+	name             string
+	description      string
+	schema           map[string]any
+	exposure         string
+	namespace        string
+	aliases          []string
+	annotations      map[string]any
+	outputSchema     map[string]any
+	reachesTools     []string
+	promptSnippet    string
+	promptGuidelines []string
 }
 
 // ToolInfo is one registered extension tool, including fields the model list
 // does not send.
 type ToolInfo struct {
-	Name         string
-	Description  string
-	Schema       map[string]any
-	Exposure     string
-	Namespace    string
-	Aliases      []string
-	Annotations  map[string]any
-	OutputSchema map[string]any
-	ReachesTools []string
+	Name             string
+	Description      string
+	Schema           map[string]any
+	Exposure         string
+	Namespace        string
+	Aliases          []string
+	Annotations      map[string]any
+	OutputSchema     map[string]any
+	ReachesTools     []string
+	PromptSnippet    string
+	PromptGuidelines []string
 }
 
 func (t registeredTool) info() ToolInfo {
 	return ToolInfo{
-		Name:         t.name,
-		Description:  t.description,
-		Schema:       t.schema,
-		Exposure:     NormalizeExposure(t.exposure),
-		Namespace:    t.namespace,
-		Aliases:      append([]string(nil), t.aliases...),
-		Annotations:  t.annotations,
-		OutputSchema: t.outputSchema,
-		ReachesTools: append([]string(nil), t.reachesTools...),
+		Name:             t.name,
+		Description:      t.description,
+		Schema:           t.schema,
+		Exposure:         NormalizeExposure(t.exposure),
+		Namespace:        t.namespace,
+		Aliases:          append([]string(nil), t.aliases...),
+		Annotations:      t.annotations,
+		OutputSchema:     t.outputSchema,
+		ReachesTools:     append([]string(nil), t.reachesTools...),
+		PromptSnippet:    t.promptSnippet,
+		PromptGuidelines: append([]string(nil), t.promptGuidelines...),
 	}
 }
 
@@ -234,7 +240,9 @@ func (h *Host) readLoop(r *bufio.Reader, signalReady func(error)) {
 				name: m.Name, description: m.Description, schema: m.Schema,
 				exposure: m.Exposure, namespace: m.Namespace, aliases: append([]string(nil), m.Aliases...),
 				annotations: m.Annotations, outputSchema: m.OutputSchema,
-				reachesTools: append([]string(nil), m.ReachesTools...),
+				reachesTools:     append([]string(nil), m.ReachesTools...),
+				promptSnippet:    m.PromptSnippet,
+				promptGuidelines: append([]string(nil), m.PromptGuidelines...),
 			})
 			h.mu.Unlock()
 		case protocol.TypeRegisterLoadout:

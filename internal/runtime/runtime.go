@@ -658,12 +658,12 @@ func spawnExtensions(ctx context.Context, specs []string, reg *tools.Registry, u
 			continue
 		}
 		hosts = append(hosts, h)
-		for _, t := range h.Tools() {
+		for _, t := range h.ToolInfos() {
 			if builtinTools[t.Name] && !warnedTool[t.Name] {
 				warnings = append(warnings, fmt.Sprintf("Warning: extension %q overrides built-in tool %q", h.Name(), t.Name))
 				warnedTool[t.Name] = true
 			}
-			reg = replaceTool(reg, wrapExt(h, t.Name, t.Description, t.Parameters))
+			reg = replaceTool(reg, wrapExt(h, t))
 		}
 		for _, f := range h.Flags() {
 			if knownFlags[f.Name] && !warnedFlag[f.Name] {
@@ -1360,20 +1360,54 @@ func drainQueue(q *[]ai.Message, mode string) []ai.Message {
 	return out
 }
 
-func wrapExt(h *ext.Host, name, desc string, schema map[string]any) tools.Tool {
-	return extTool{host: h, name: name, desc: desc, schema: schema}
+func wrapExt(h *ext.Host, info ext.ToolInfo) tools.Tool {
+	return extTool{
+		host: h, name: info.Name, desc: info.Description, schema: info.Schema,
+		snippet: info.PromptSnippet, guidelines: append([]string(nil), info.PromptGuidelines...),
+	}
 }
 
 type extTool struct {
-	host   *ext.Host
-	name   string
-	desc   string
-	schema map[string]any
+	host       *ext.Host
+	name       string
+	desc       string
+	schema     map[string]any
+	snippet    string
+	guidelines []string
 }
 
 func (t extTool) Name() string           { return t.name }
 func (t extTool) Description() string    { return t.desc }
 func (t extTool) Schema() map[string]any { return t.schema }
+
+func (t extTool) PromptSnippet() string { return normalizePromptSnippet(t.snippet) }
+
+func (t extTool) PromptGuidelines() []string { return normalizePromptGuidelines(t.guidelines) }
+
+// normalizePromptSnippet collapses a snippet to one line. Blank text is absent.
+func normalizePromptSnippet(text string) string {
+	return strings.Join(strings.Fields(text), " ")
+}
+
+// normalizePromptGuidelines trims each guideline, drops blanks, and keeps the
+// first occurrence of each line.
+func normalizePromptGuidelines(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, g := range in {
+		g = strings.TrimSpace(g)
+		if g == "" || seen[g] {
+			continue
+		}
+		seen[g] = true
+		out = append(out, g)
+	}
+	return out
+}
+
 func (t extTool) Execute(ctx context.Context, args map[string]any) (string, bool) {
 	res := t.host.CallToolFull(ctx, t.name, args)
 	if box := ext.OutcomeBox(ctx); box != nil {
