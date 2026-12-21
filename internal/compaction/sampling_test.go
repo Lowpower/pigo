@@ -28,7 +28,7 @@ func TestSummarizePassesSamplingParams(t *testing.T) {
 		got = opts
 		return ai.ScriptedStreamFn("done summarizing", 0)(ctx, req, opts)
 	}
-	text, _, err := Summarize(context.Background(), sf, "m", []ai.Message{{Role: ai.RoleUser, Content: "hello"}}, "", "samp-sum", "", 0)
+	text, _, err := Summarize(context.Background(), sf, "m", []ai.Message{{Role: ai.RoleUser, Content: "hello"}}, "", "samp-sum", "")
 	if err != nil {
 		t.Fatal(err)
 	}

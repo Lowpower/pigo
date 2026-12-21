@@ -72,10 +72,10 @@ The transcript is serialized into one user message, with a system prompt that
 asks only for the structured summary. Tool calls stay as text
 (`[Assistant tool calls]: read(path="foo.ts")`). Each tool result is cut at
 2000 characters and the marker records how many characters were removed.
-`maxTokens` is `floor(0.8 * reserveTokens)`, and no larger than the model's
-output cap when the catalog lists one. A `reserveTokens` of 0 uses 16384.
-A length stop is a failure and is not stored. The request sets
-`cacheRetention` to `none`.
+`maxTokens` is the catalog model output limit. An unknown model leaves the
+field unset. `reserveTokens` only decides when compaction starts, and how
+much of an abandoned branch a summary may read. A length stop is a failure
+and is not stored. The request sets `cacheRetention` to `none`.
 
 ## Iterative summary
 

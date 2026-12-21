@@ -372,7 +372,7 @@ func TestSummarizeUpdatePromptIncludesPreviousSummary(t *testing.T) {
 		prior = append([]ai.Message(nil), req.Messages...)
 		return ai.ScriptedStreamFn("## Goal\nUpdated.", 0)(ctx, req, opts)
 	}
-	summary, _, err := Summarize(context.Background(), sf, "test", msgs, "Keep the API", "prov", "OLD GOAL", 0)
+	summary, _, err := Summarize(context.Background(), sf, "test", msgs, "Keep the API", "prov", "OLD GOAL")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func TestSummarizeWithoutPreviousUsesInitialPrompt(t *testing.T) {
 		return ai.ScriptedStreamFn("## Goal\nFirst.", 0)(ctx, req, opts)
 	}
 	msgs := []ai.Message{{Role: ai.RoleUser, Content: "hello"}}
-	if _, _, err := Summarize(context.Background(), sf, "test", msgs, "", "", "", 0); err != nil {
+	if _, _, err := Summarize(context.Background(), sf, "test", msgs, "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(prompt, "<previous-summary>") || strings.Contains(prompt, "PRESERVE all existing information") {
@@ -885,7 +885,7 @@ func TestSummarizeRequestShape(t *testing.T) {
 		return ai.ScriptedStreamFn("## Goal\nDone.", 0)(ctx, gotReq, gotOpts)
 	}
 	msgs := []ai.Message{{Role: ai.RoleUser, Content: "hello"}}
-	if _, _, err := Summarize(context.Background(), sf, "small", msgs, "", "sum-cap", "", 16384); err != nil {
+	if _, _, err := Summarize(context.Background(), sf, "small", msgs, "", "sum-cap", ""); err != nil {
 		t.Fatal(err)
 	}
 	if req.System != SummarizationSystemPrompt {
@@ -904,11 +904,11 @@ func TestSummarizeRequestShape(t *testing.T) {
 		t.Fatalf("maxTokens = %d, want model cap 4096", opts.MaxTokens)
 	}
 
-	if _, _, err := Summarize(context.Background(), sf, "missing", msgs, "", "sum-cap", "", 16384); err != nil {
+	if _, _, err := Summarize(context.Background(), sf, "missing", msgs, "", "sum-cap", ""); err != nil {
 		t.Fatal(err)
 	}
-	if opts.MaxTokens != 13107 {
-		t.Fatalf("maxTokens = %d, want floor(0.8*16384)=13107", opts.MaxTokens)
+	if opts.MaxTokens != 0 {
+		t.Fatalf("maxTokens = %d, want unset for an unknown model", opts.MaxTokens)
 	}
 }
 
@@ -920,7 +920,7 @@ func TestSummarizeStopLengthIsFailure(t *testing.T) {
 			Content:    []*ai.Content{{Type: ai.KindText, Text: "partial summary"}},
 		}), nil
 	}
-	text, _, err := Summarize(context.Background(), sf, "test", []ai.Message{{Role: ai.RoleUser, Content: "hello"}}, "", "", "", 0)
+	text, _, err := Summarize(context.Background(), sf, "test", []ai.Message{{Role: ai.RoleUser, Content: "hello"}}, "", "", "")
 	if text != "" {
 		t.Fatalf("text = %q, want empty", text)
 	}
@@ -961,7 +961,7 @@ func TestGenerateBranchSummarySerializesToolResults(t *testing.T) {
 	if req.System != SummarizationSystemPrompt {
 		t.Fatalf("system = %q", req.System)
 	}
-	if opts.CacheRetention != "none" || opts.MaxTokens != 80 {
+	if opts.CacheRetention != "none" || opts.MaxTokens != 0 {
 		t.Fatalf("opts max=%d cache=%q", opts.MaxTokens, opts.CacheRetention)
 	}
 }
@@ -1006,7 +1006,7 @@ func TestSummarizeReturnsRequestUsage(t *testing.T) {
 			Content:    []*ai.Content{{Type: ai.KindText, Text: "summary text"}},
 		}), nil
 	}
-	text, got, err := Summarize(context.Background(), sf, "test", []ai.Message{{Role: ai.RoleUser, Content: "hello"}}, "", "", "", 0)
+	text, got, err := Summarize(context.Background(), sf, "test", []ai.Message{{Role: ai.RoleUser, Content: "hello"}}, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1015,7 +1015,7 @@ func TestSummarizeReturnsRequestUsage(t *testing.T) {
 	}
 
 	// ScriptedStreamFn records one output token per word.
-	scripted, usage, err := Summarize(context.Background(), ai.ScriptedStreamFn("two words", 0), "test", []ai.Message{{Role: ai.RoleUser, Content: "hello"}}, "", "", "", 0)
+	scripted, usage, err := Summarize(context.Background(), ai.ScriptedStreamFn("two words", 0), "test", []ai.Message{{Role: ai.RoleUser, Content: "hello"}}, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
