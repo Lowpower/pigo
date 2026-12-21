@@ -430,30 +430,14 @@ const BranchSummarySuffix = `</summary>`
 // SummaryMarker prefixes the synthetic message that replaces compacted history.
 const SummaryMarker = SummaryPrefix
 
-func modelCallOptions(provider, model string, reserveTokens int) ai.Options {
+func modelCallOptions(provider, model string) ai.Options {
 	return ai.Options{
 		Model:          model,
 		Provider:       provider,
-		MaxTokens:      summaryMaxTokens(reserveTokens, models.MaxTokens(provider, model)),
+		MaxTokens:      models.MaxTokens(provider, model),
 		CacheRetention: "none",
 		SamplingParams: ai.ResolveSamplingParams(provider, model, "", nil),
 	}
-}
-
-// summaryMaxTokens is floor(0.8 * reserveTokens), capped by the catalog output
-// limit when one is known. A non-positive reserve uses the built-in 16384.
-func summaryMaxTokens(reserve, modelMax int) int {
-	if reserve <= 0 {
-		reserve = DefaultSettings().ReserveTokens
-	}
-	maxTokens := int((int64(reserve) * 8) / 10)
-	if maxTokens < 1 {
-		maxTokens = 1
-	}
-	if modelMax > 0 && maxTokens > modelMax {
-		return modelMax
-	}
-	return maxTokens
 }
 
 func incompleteSummaryError(label string) error {
@@ -464,21 +448,20 @@ func incompleteSummaryError(label string) error {
 // returning the assistant's text and the usage of that request. provider is
 // the catalog id used to attach samplingParams; an empty provider leaves those
 // fields unset. previousSummary selects the update prompt and is sent in a
-// <previous-summary> block. reserveTokens sets the output budget; 0 uses
-// DefaultSettings. A successful call returns final.Usage even when every
-// counter is zero.
-func Summarize(ctx context.Context, sf ai.StreamFn, model string, toSummarize []ai.Message, extra, provider, previousSummary string, reserveTokens int) (string, ai.Usage, error) {
-	return completeSummary(ctx, sf, model, provider, reserveTokens, summaryUserContent(toSummarize, previousSummary, extra))
+// <previous-summary> block. Summary requests use the catalog model output
+// limit. A successful call returns final.Usage even when every counter is zero.
+func Summarize(ctx context.Context, sf ai.StreamFn, model string, toSummarize []ai.Message, extra, provider, previousSummary string) (string, ai.Usage, error) {
+	return completeSummary(ctx, sf, model, provider, summaryUserContent(toSummarize, previousSummary, extra))
 }
 
 // SummarizeTurnPrefix checkpoints the kept turn's dropped prefix. It does not
 // receive the previous summary or custom instructions. The usage is that
 // request's usage.
-func SummarizeTurnPrefix(ctx context.Context, sf ai.StreamFn, model string, prefix []ai.Message, provider string, reserveTokens int) (string, ai.Usage, error) {
-	return completeSummary(ctx, sf, model, provider, reserveTokens, turnPrefixUserContent(prefix))
+func SummarizeTurnPrefix(ctx context.Context, sf ai.StreamFn, model string, prefix []ai.Message, provider string) (string, ai.Usage, error) {
+	return completeSummary(ctx, sf, model, provider, turnPrefixUserContent(prefix))
 }
 
-func completeSummary(ctx context.Context, sf ai.StreamFn, model, provider string, reserveTokens int, userContent string) (string, ai.Usage, error) {
+func completeSummary(ctx context.Context, sf ai.StreamFn, model, provider string, userContent string) (string, ai.Usage, error) {
 	req := ai.Context{
 		System: SummarizationSystemPrompt,
 		Messages: []ai.Message{{
@@ -486,7 +469,7 @@ func completeSummary(ctx context.Context, sf ai.StreamFn, model, provider string
 			Content: userContent,
 		}},
 	}
-	stream, err := sf(ctx, req, modelCallOptions(provider, model, reserveTokens))
+	stream, err := sf(ctx, req, modelCallOptions(provider, model))
 	if err != nil {
 		return "", ai.Usage{}, err
 	}
@@ -539,7 +522,7 @@ func CompactPrepared(ctx context.Context, sf ai.StreamFn, model string, msgs []a
 	} else if cut.Index <= 0 {
 		return msgs, "", ai.Usage{}, nil
 	} else {
-		summary, usage, err = Summarize(ctx, sf, model, msgs[:cut.Index], s.CustomInstructions, s.Provider, s.PreviousSummary, s.ReserveTokens)
+		summary, usage, err = Summarize(ctx, sf, model, msgs[:cut.Index], s.CustomInstructions, s.Provider, s.PreviousSummary)
 	}
 	if err != nil {
 		return msgs, "", ai.Usage{}, err
@@ -561,13 +544,13 @@ func summarizeSplit(ctx context.Context, sf ai.StreamFn, model string, msgs []ai
 	if hist := msgs[:cut.TurnStart]; len(hist) > 0 {
 		var histUsage ai.Usage
 		var err error
-		history, histUsage, err = Summarize(ctx, sf, model, hist, s.CustomInstructions, s.Provider, s.PreviousSummary, s.ReserveTokens)
+		history, histUsage, err = Summarize(ctx, sf, model, hist, s.CustomInstructions, s.Provider, s.PreviousSummary)
 		if err != nil {
 			return "", ai.Usage{}, err
 		}
 		usage = addSummaryUsage(usage, histUsage)
 	}
-	prefix, prefixUsage, err := SummarizeTurnPrefix(ctx, sf, model, msgs[cut.TurnStart:cut.Index], s.Provider, s.ReserveTokens)
+	prefix, prefixUsage, err := SummarizeTurnPrefix(ctx, sf, model, msgs[cut.TurnStart:cut.Index], s.Provider)
 	if err != nil {
 		return "", ai.Usage{}, err
 	}

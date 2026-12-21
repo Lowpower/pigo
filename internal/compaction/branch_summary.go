@@ -136,7 +136,7 @@ func GenerateBranchSummary(ctx context.Context, sf ai.StreamFn, model string, ms
 	stream, err := sf(ctx, ai.Context{
 		System:   SummarizationSystemPrompt,
 		Messages: []ai.Message{{Role: ai.RoleUser, Content: prompt}},
-	}, modelCallOptions(opts.Provider, model, reserve))
+	}, modelCallOptions(opts.Provider, model))
 	if err != nil {
 		return "", FileLists{}, ai.Usage{}, err
 	}
