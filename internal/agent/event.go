@@ -103,8 +103,20 @@ func (s *Stream) push(ctx context.Context, ev Event) bool {
 	select {
 	case s.ch <- ev:
 		return true
+	default:
+	}
+	select {
+	case s.ch <- ev:
+		return true
 	case <-ctx.Done():
-		return false
+		// The consumer may still be draining after cancel. Deliver if the
+		// buffer has space; drop only when the send would block.
+		select {
+		case s.ch <- ev:
+			return true
+		default:
+			return false
+		}
 	}
 }
 
