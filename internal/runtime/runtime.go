@@ -210,6 +210,7 @@ type Engine struct {
 	skipPersist    []string
 	kickFn         func(user string, images []ai.ImageContent)
 	wantShutdown   bool
+	rpcWake        chan struct{}
 	nextTurn       []ai.Message
 	msgRenderers   map[string]*ext.Host
 	entryRender    map[string]*ext.Host

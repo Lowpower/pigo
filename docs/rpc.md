@@ -61,4 +61,10 @@ An empty `statusText` clears that status key. Dialog methods (`select`,
 `confirm`, `input`, `editor`) still wait for `extension_ui_response` with the
 same `id`.
 
+An extension can request shutdown with `RequestShutdown`. If the session is idle
+and no command is being handled, RPC mode exits without waiting for another
+stdin command. Otherwise it exits after the current command writes its response,
+or after the active run becomes idle. Closing stdin still requests an orderly
+shutdown.
+
 For a long-lived Unix socket instead of stdin/stdout, see [server.md](server.md).
