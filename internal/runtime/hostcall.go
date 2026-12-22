@@ -19,7 +19,11 @@ import (
 func (e *Engine) setBusy(v bool) {
 	e.mu.Lock()
 	e.busy = v
+	notify := !v && e.wantShutdown
 	e.mu.Unlock()
+	if notify {
+		e.notifyRPCShutdown()
+	}
 }
 
 // customRun is an idle sendMessage(triggerTurn) waiting to start a run.
@@ -232,6 +236,45 @@ func (e *Engine) requestShutdown() {
 	e.mu.Lock()
 	e.wantShutdown = true
 	e.mu.Unlock()
+	e.notifyRPCShutdown()
+}
+
+func (e *Engine) armRPCShutdown() chan struct{} {
+	ch := make(chan struct{}, 1)
+	e.mu.Lock()
+	e.rpcWake = ch
+	already := e.wantShutdown
+	e.mu.Unlock()
+	if already {
+		e.notifyRPCShutdown()
+	}
+	return ch
+}
+
+func (e *Engine) disarmRPCShutdown() {
+	e.mu.Lock()
+	e.rpcWake = nil
+	e.mu.Unlock()
+}
+
+func (e *Engine) notifyRPCShutdown() {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	ch := e.rpcWake
+	e.mu.Unlock()
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+func (e *Engine) rpcReadyToExit() bool {
+	return e.WantShutdown() && e.IsIdle()
 }
 
 // WantShutdown reports whether an extension asked the host to exit.

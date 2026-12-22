@@ -411,6 +411,40 @@ func TestRuntimeHelperProcess(_ *testing.T) {
 			Events:  []string{"project_trust"},
 			OnEvent: func(string, map[string]any) map[string]any { return map[string]any{} },
 		})
+	case "rpc-shutdown-idle":
+		_ = ext.Serve(ext.Handler{
+			Name:   "rpc-shutdown-idle-ext",
+			Events: []string{"session_start"},
+			OnEvent: func(string, map[string]any) map[string]any {
+				go func() {
+					time.Sleep(150 * time.Millisecond)
+					_ = ext.RequestShutdown()
+				}()
+				return nil
+			},
+		})
+	case "rpc-shutdown-cmd":
+		_ = ext.Serve(ext.Handler{
+			Name: "rpc-shutdown-cmd-ext",
+			Commands: []ext.CommandDef{{
+				Name:        "quit-now",
+				Description: "request host shutdown",
+				Fn: func(string) {
+					_ = ext.RequestShutdown()
+				},
+			}},
+		})
+	case "rpc-shutdown-slow":
+		_ = ext.Serve(ext.Handler{
+			Name: "rpc-shutdown-slow-ext",
+			Commands: []ext.CommandDef{{
+				Name:        "slow",
+				Description: "slow command",
+				Fn: func(string) {
+					time.Sleep(80 * time.Millisecond)
+				},
+			}},
+		})
 	}
 	os.Exit(0)
 }

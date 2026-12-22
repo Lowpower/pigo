@@ -98,6 +98,7 @@ func (e *Engine) ServeRPC(ctx context.Context, in io.Reader, out io.Writer) erro
 				cancel = nil
 				history = e.History()
 				stateMu.Unlock()
+				e.notifyRPCShutdown()
 			}()
 			_ = e.printJSON(cctx, out, hist, user, images, false)
 		}()
@@ -123,32 +124,109 @@ func (e *Engine) ServeRPC(ctx context.Context, in io.Reader, out io.Writer) erro
 		emit(payload)
 	}
 
-	for {
-		var raw map[string]any
-		if err := dec.Decode(&raw); err != nil {
-			wg.Wait()
-			if err == io.EOF {
-				return nil
+	wake := e.armRPCShutdown()
+	defer e.disarmRPCShutdown()
+
+	type rpcDecode struct {
+		raw map[string]any
+		err error
+	}
+	decoded := make(chan rpcDecode)
+	stopDecode := make(chan struct{})
+	var stopOnce sync.Once
+	stopReader := func() {
+		stopOnce.Do(func() {
+			close(stopDecode)
+			if c, ok := in.(io.Closer); ok {
+				_ = c.Close()
 			}
-			return err
+		})
+	}
+	defer stopReader()
+	go func() {
+		defer close(decoded)
+		for {
+			var raw map[string]any
+			err := dec.Decode(&raw)
+			select {
+			case decoded <- rpcDecode{raw: raw, err: err}:
+			case <-stopDecode:
+				return
+			}
+			if err != nil {
+				return
+			}
 		}
+	}()
+
+	var finishOnce sync.Once
+	var finishErr error
+	finish := func(err error) error {
+		finishOnce.Do(func() {
+			wg.Wait()
+			stopReader()
+			finishErr = err
+		})
+		return finishErr
+	}
+	maybeExit := func() bool {
+		if !e.rpcReadyToExit() {
+			return false
+		}
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		return !running
+	}
+
+	for {
+		var rec rpcDecode
+		gotCmd := false
+		select {
+		case next, ok := <-decoded:
+			if !ok {
+				return finish(nil)
+			}
+			rec = next
+			gotCmd = true
+		case <-wake:
+			select {
+			case next, ok := <-decoded:
+				if !ok {
+					return finish(nil)
+				}
+				rec = next
+				gotCmd = true
+			default:
+			}
+		}
+		if !gotCmd {
+			if maybeExit() {
+				return finish(nil)
+			}
+			continue
+		}
+		if rec.err != nil {
+			if rec.err == io.EOF {
+				return finish(nil)
+			}
+			return finish(rec.err)
+		}
+		raw := rec.raw
 		typ, _ := raw["type"].(string)
 		id := raw["id"]
 		msg, _ := raw["message"].(string)
 
 		if typ == "extension_ui_response" {
 			onUIResponse(raw)
+			if maybeExit() {
+				return finish(nil)
+			}
 			continue
-		}
-		if e.WantShutdown() && e.IsIdle() {
-			wg.Wait()
-			return nil
 		}
 
 		switch typ {
 		case "quit", "shutdown":
-			wg.Wait()
-			return nil
+			return finish(nil)
 		case "abort":
 			e.AbortCompact()
 			e.noteRunAbort()
@@ -177,35 +255,59 @@ func (e *Engine) ServeRPC(ctx context.Context, in io.Reader, out io.Writer) erro
 				queued, err := e.queuePrepared(ctx, msg, imgs, e.PushSteerImages)
 				if err != nil {
 					reply(id, "prompt", false, nil, err.Error())
+					if maybeExit() {
+						return finish(nil)
+					}
 					continue
 				}
 				reply(id, "prompt", true, rpcDisposition(queued), "")
+				if maybeExit() {
+					return finish(nil)
+				}
 				continue
 			}
 			if isRunning && behavior == "followUp" {
 				queued, err := e.queuePrepared(ctx, msg, imgs, e.PushFollowImages)
 				if err != nil {
 					reply(id, "prompt", false, nil, err.Error())
+					if maybeExit() {
+						return finish(nil)
+					}
 					continue
 				}
 				reply(id, "prompt", true, rpcDisposition(queued), "")
+				if maybeExit() {
+					return finish(nil)
+				}
 				continue
 			}
 			if isRunning {
 				reply(id, "prompt", false, nil, rpcAlreadyStreaming)
+				if maybeExit() {
+					return finish(nil)
+				}
 				continue
 			}
 			if e.Compacting() {
 				reply(id, "prompt", false, nil, rpcCompacting)
+				if maybeExit() {
+					return finish(nil)
+				}
 				continue
 			}
 			prep, err := e.preparePrompt(ctx, msg, imgs)
 			if err != nil {
 				reply(id, "prompt", false, nil, err.Error())
+				if maybeExit() {
+					return finish(nil)
+				}
 				continue
 			}
 			if prep.Handled {
 				reply(id, "prompt", true, rpcDisposition(false), "")
+				if maybeExit() {
+					return finish(nil)
+				}
 				continue
 			}
 			stateMu.Lock()
@@ -230,6 +332,7 @@ func (e *Engine) ServeRPC(ctx context.Context, in io.Reader, out io.Writer) erro
 						history = append(append([]ai.Message(nil), hist...), ai.Message{Role: ai.RoleUser, Content: msg, Images: imgs})
 					}
 					stateMu.Unlock()
+					e.notifyRPCShutdown()
 				}()
 				if err := e.printJSON(cctx, out, hist, msg, imgs, false); err != nil {
 					emit(map[string]any{"type": "error", "message": err.Error(), "id": id})
@@ -649,6 +752,9 @@ func (e *Engine) ServeRPC(ctx context.Context, in io.Reader, out io.Writer) erro
 			reply(id, "abort_retry", true, nil, "")
 		default:
 			emit(map[string]any{"type": "error", "id": id, "message": "unsupported rpc command: " + typ})
+		}
+		if maybeExit() {
+			return finish(nil)
 		}
 	}
 }
