@@ -232,39 +232,36 @@ func runLoop(ctx context.Context, sf ai.StreamFn, reqCtx ai.Context, exec ToolEx
 
 			toolCalls := toToolCalls(message)
 			var toolResults []Msg
+			toolsFinished := true
 			// A length stop still materialises tool results as errors so the
 			// next turn can continue; truncated calls are not executed.
 			if len(toolCalls) > 0 {
 				if message.StopReason == ai.StopLength {
 					toolResults, ok = failToolCalls(toolCalls, emit)
+					if !ok {
+						outcome = turnAbort
+						return
+					}
 				} else {
-					toolResults, ok = executeToolCalls(turnCtx, toolCalls, exec, cfg, emit)
-				}
-				if !ok {
-					outcome = turnAbort
-					return
+					toolResults, toolsFinished = executeToolCalls(turnCtx, toolCalls, exec, cfg, emit)
 				}
 				transcript = append(transcript, toolResults...)
 				for i := range toolResults {
 					m := toolResults[i]
-					if !emit(Event{Type: EventMessageStart, Msg: &m}) {
-						outcome = turnAbort
-						return
-					}
-					if !emit(Event{Type: EventMessageEnd, Msg: &m}) {
-						outcome = turnAbort
-						return
-					}
+					_ = emit(Event{Type: EventMessageStart, Msg: &m})
+					_ = emit(Event{Type: EventMessageEnd, Msg: &m})
 				}
 			}
 
-			if !emit(Event{Type: EventTurnEnd, Assistant: message, ToolResults: toolResults}) {
-				outcome = turnAbort
-				return
-			}
+			_ = emit(Event{Type: EventTurnEnd, Assistant: message, ToolResults: toolResults})
 			boundaryContinue := false
 			if cfg.OnTurnBoundary != nil {
 				boundaryContinue = cfg.OnTurnBoundary(turnCtx, Event{Type: EventTurnEnd, Assistant: message, ToolResults: toolResults}, toAIMessages(transcript))
+			}
+			if !toolsFinished || turnCtx.Err() != nil {
+				emit(Event{Type: EventAgentEnd, Messages: transcript})
+				outcome = turnAbort
+				return
 			}
 
 			pending = drainQueue(cfg.Steering)
@@ -370,15 +367,36 @@ func emitAssistantEnd(cfg Config, emit func(Event) bool, msg *ai.AssistantMessag
 	return msg, true
 }
 
+const operationAborted = "Operation aborted"
+
 // executeToolCalls runs the tool calls sequentially or in parallel. Tool-result
 // messages are returned in the model's source order regardless of completion
-// order. ok is false if the context was cancelled while emitting.
+// order. finished is false if the context was cancelled. Completed results stay
+// in the returned slice; calls that never started get an aborted error result
+// and are not executed.
 func executeToolCalls(ctx context.Context, calls []ToolCall, exec ToolExecutor, cfg Config, emit func(Event) bool) ([]Msg, bool) {
 	results := make([]Msg, len(calls))
 
+	skip := func(i int) {
+		c := calls[i]
+		_ = emit(Event{Type: EventToolStart, ToolCallID: c.ID, ToolName: c.Name, Args: c.Args})
+		results[i] = Msg{Role: RoleToolResult, ToolCallID: c.ID, ToolName: c.Name, Text: operationAborted, IsError: true}
+		_ = emit(Event{Type: EventToolEnd, ToolCallID: c.ID, ToolName: c.Name, Result: operationAborted, IsError: true})
+	}
+
 	run := func(i int) bool {
 		c := calls[i]
+		if ctx.Err() != nil {
+			skip(i)
+			return false
+		}
 		if !emit(Event{Type: EventToolStart, ToolCallID: c.ID, ToolName: c.Name, Args: c.Args}) {
+			results[i] = Msg{Role: RoleToolResult, ToolCallID: c.ID, ToolName: c.Name, Text: operationAborted, IsError: true}
+			return false
+		}
+		if ctx.Err() != nil {
+			results[i] = Msg{Role: RoleToolResult, ToolCallID: c.ID, ToolName: c.Name, Text: operationAborted, IsError: true}
+			_ = emit(Event{Type: EventToolEnd, ToolCallID: c.ID, ToolName: c.Name, Result: operationAborted, IsError: true})
 			return false
 		}
 		var (
@@ -422,6 +440,7 @@ func executeToolCalls(ctx context.Context, calls []ToolCall, exec ToolExecutor, 
 		return emit(Event{Type: EventToolEnd, ToolCallID: c.ID, ToolName: c.Name, Result: out, IsError: isError, Details: results[i].Details, DurationMs: duration})
 	}
 
+	finished := true
 	if cfg.ToolExecution == Parallel && len(calls) > 1 {
 		var wg sync.WaitGroup
 		okFlags := make([]bool, len(calls))
@@ -435,18 +454,23 @@ func executeToolCalls(ctx context.Context, calls []ToolCall, exec ToolExecutor, 
 		wg.Wait()
 		for _, ok := range okFlags {
 			if !ok {
-				return nil, false
+				finished = false
 			}
 		}
-		return results, true
+		return results, finished && ctx.Err() == nil
 	}
 
 	for i := range calls {
+		if ctx.Err() != nil {
+			skip(i)
+			finished = false
+			continue
+		}
 		if !run(i) {
-			return nil, false
+			finished = false
 		}
 	}
-	return results, true
+	return results, finished && ctx.Err() == nil
 }
 
 func failToolCalls(calls []ToolCall, emit func(Event) bool) ([]Msg, bool) {
