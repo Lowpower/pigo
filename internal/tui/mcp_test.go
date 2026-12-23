@@ -34,6 +34,10 @@ func TestMCPScreenShowsConnectingServer(t *testing.T) {
 	if !strings.Contains(view, "resources") || strings.Contains(view, "resourceTemplates") {
 		t.Fatalf("resources line=\n%s", view)
 	}
+	m.mcp.rows[1].Note = "vector only reachable from codemode (parameter names providers reject)"
+	if !strings.Contains(m.mcpView(), "parameter names providers reject") {
+		t.Fatalf("missing note:\n%s", m.mcpView())
+	}
 	m = send(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
 	if !strings.Contains(m.View(), "> other") {
 		t.Fatalf("cursor:\n%s", m.View())

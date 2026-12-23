@@ -71,6 +71,9 @@ func (e *Engine) applyActiveToolsLocked(names []string) (changed bool, added []s
 		if !registered[n] {
 			continue
 		}
+		if !e.mcpDeclarable(n) {
+			continue
+		}
 		switch e.exposureOf(n) {
 		case ext.ExposureHidden:
 			continue

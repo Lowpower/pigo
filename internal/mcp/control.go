@@ -17,6 +17,7 @@ type ListEntry struct {
 	Exposure  string `json:"exposure"`
 	Resources bool   `json:"resources,omitempty"`
 	Error     string `json:"error,omitempty"`
+	Note      string `json:"note,omitempty"`
 }
 
 // ListEntries maps connection statuses to list rows.
@@ -29,6 +30,7 @@ func ListEntries(statuses []Status) []ListEntry {
 			Exposure:  st.Exposure,
 			Resources: st.HasResources,
 			Error:     st.Err,
+			Note:      st.Note,
 		})
 	}
 	return out

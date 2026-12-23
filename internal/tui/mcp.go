@@ -79,6 +79,9 @@ func (m Model) mcpView() string {
 		if row.Err != "" && row.Status != "disabled" {
 			line += "  " + row.Err
 		}
+		if row.Note != "" && row.Status != "disabled" {
+			line += "  " + row.Note
+		}
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}

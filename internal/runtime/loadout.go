@@ -197,7 +197,20 @@ func (e *Engine) modelFacingNames() []string {
 			exposure[tool.Name()] = info.Exposure
 		}
 	}
-	return selectModelTools(order, exposure, loaded, active, activeSet, nil, false)
+	return e.dropUndeclarableMCP(selectModelTools(order, exposure, loaded, active, activeSet, nil, false))
+}
+
+func (e *Engine) dropUndeclarableMCP(names []string) []string {
+	if e == nil || len(names) == 0 {
+		return names
+	}
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if e.mcpDeclarable(name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func (e *Engine) durableTools() []ai.Tool {

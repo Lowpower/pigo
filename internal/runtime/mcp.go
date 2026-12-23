@@ -188,13 +188,17 @@ func (e *Engine) mcpEvent() map[string]any {
 	statuses := e.mcp.Statuses()
 	servers := make([]any, 0, len(statuses))
 	for _, st := range statuses {
-		servers = append(servers, map[string]any{
+		row := map[string]any{
 			"name":         st.Name,
 			"exposure":     st.Exposure,
 			"description":  st.Description,
 			"status":       st.Status,
 			"hasResources": st.HasResources,
-		})
+		}
+		if st.Note != "" {
+			row["note"] = st.Note
+		}
+		servers = append(servers, row)
 	}
 	return map[string]any{"servers": servers}
 }
@@ -233,6 +237,64 @@ func (e *Engine) installMCPTools() {
 	e.Tools.Drop(drop)
 	e.adoptMCPTools(specs, prev)
 	e.installResourceTools()
+	e.noteUndeclarableMCP()
+	e.enableCodemodeForDemotedMCP()
+}
+
+func (e *Engine) noteUndeclarableMCP() {
+	if e == nil || e.mcp == nil {
+		return
+	}
+	for _, st := range e.mcp.Statuses() {
+		if st.Note == "" {
+			continue
+		}
+		msg := "Warning: " + st.Name + ": " + st.Note
+		e.mcpMu.Lock()
+		if e.mcpNoted == nil {
+			e.mcpNoted = map[string]bool{}
+		}
+		seen := e.mcpNoted[msg]
+		e.mcpNoted[msg] = true
+		e.mcpMu.Unlock()
+		if !seen {
+			e.addExtWarning(msg)
+		}
+	}
+}
+
+// enableCodemodeForDemotedMCP turns on codemode when a direct or model-only
+// tool had to leave the model list. An explicit --tools set stays as given.
+func (e *Engine) enableCodemodeForDemotedMCP() {
+	if e == nil || e.mcp == nil || e.Tools == nil || e.Opts.NoTools || e.explicitToolSelection() {
+		return
+	}
+	if !e.Tools.Has("codemode") || !e.needsCodemodeForDemotedMCP() {
+		return
+	}
+	active := e.activeSnapshot()
+	for _, name := range active {
+		if name == "codemode" {
+			return
+		}
+	}
+	e.SetActiveTools(append(active, "codemode"))
+}
+
+func (e *Engine) needsCodemodeForDemotedMCP() bool {
+	for _, spec := range e.mcp.Tools() {
+		srv, ok := e.mcp.Server(spec.Server)
+		if !ok {
+			continue
+		}
+		switch srv.Config.ExposureFor(spec.Remote) {
+		case "direct", "model-only":
+			if !mcp.InputSchemaDeclarable(spec.Schema) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // adoptMCPTools applies the --tools rule once a server has registered tools.
