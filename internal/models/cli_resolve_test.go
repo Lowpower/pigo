@@ -422,6 +422,42 @@ func TestResolveCLIModelFuzzyThinkingSuffix(t *testing.T) {
 	}
 }
 
+func TestResolveCLIModelFuzzyPrefersLowerRank(t *testing.T) {
+	list := []Model{
+		{Provider: "llama.cpp", ID: "qwen3.8-draft", Rank: 3, Label: "hf cache · draft for qwen3.8"},
+		{Provider: "llama.cpp", ID: "qwen3.8", Rank: 0, Label: "preset"},
+	}
+	got, err := ResolveCLIModel(CLIModelRequest{Text: "qwen3.8", Models: list})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Found || got.Model.ID != "qwen3.8" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestResolveCLIModelExactIDBeatsLowerRankFuzzy(t *testing.T) {
+	list := []Model{
+		{Provider: "llama.cpp", ID: "qwen3.8", Rank: 3},
+		{Provider: "llama.cpp", ID: "qwen3.8-draft", Rank: 0},
+	}
+	got, err := ResolveCLIModel(CLIModelRequest{Text: "qwen3.8", Models: list})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Found || got.Model.ID != "qwen3.8" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestResolveCLIModelFuzzyIgnoresLabelText(t *testing.T) {
+	list := []Model{{Provider: "llama.cpp", ID: "abc", Label: "hf cache"}}
+	got, err := ResolveCLIModel(CLIModelRequest{Text: "hf cache", Models: list})
+	if err == nil && got.Found {
+		t.Fatalf("label should not fuzzy-match --model: %+v", got)
+	}
+}
+
 func TestResolveCLIModelColonStaysInID(t *testing.T) {
 	list := []Model{{Provider: "qwen", ID: "qwen3-coder:exacto"}}
 	got, err := ResolveCLIModel(CLIModelRequest{Text: "qwen3-coder:exacto", Models: list})

@@ -8,6 +8,12 @@ import (
 
 // fuzzyFilter returns items whose getText matches query (subsequence), best first.
 func fuzzyFilter[T any](items []T, query string, getText func(T) string) []T {
+	return fuzzyFilterPenalty(items, query, getText, nil)
+}
+
+// fuzzyFilterPenalty adds getPenalty to a match score. Lower scores stay first.
+// A nil penalty leaves the match score unchanged.
+func fuzzyFilterPenalty[T any](items []T, query string, getText func(T) string, getPenalty func(T) int) []T {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
 		return append([]T(nil), items...)
@@ -20,6 +26,9 @@ func fuzzyFilter[T any](items []T, query string, getText func(T) string) []T {
 	for _, it := range items {
 		ok, score := fuzzyMatch(q, strings.ToLower(getText(it)))
 		if ok {
+			if getPenalty != nil {
+				score += getPenalty(it)
+			}
 			hit = append(hit, scored{it, score})
 		}
 	}

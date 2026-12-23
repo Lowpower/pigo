@@ -252,6 +252,14 @@
                 "name": {
                   "type": "string"
                 },
+                "rank": {
+                  "type": "integer",
+                  "description": "Place among similar matches. Lower sorts first. Unset is 0."
+                },
+                "label": {
+                  "type": "string",
+                  "description": "Short source note shown next to the model, such as preset."
+                },
                 "type": {
                   "type": "string",
                   "enum": [
@@ -609,6 +617,14 @@
               "properties": {
                 "name": {
                   "type": "string"
+                },
+                "rank": {
+                  "type": "integer",
+                  "description": "Replaces the model rank. 0 is kept."
+                },
+                "label": {
+                  "type": "string",
+                  "description": "Replaces the model label. An empty string clears it."
                 },
                 "reasoning": {
                   "type": "boolean"

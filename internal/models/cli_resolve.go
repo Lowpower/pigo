@@ -224,18 +224,30 @@ func fuzzyMatches(text string, models []Model) []Model {
 	return out
 }
 
-// bestFuzzyMatch prefers an alias over a dated id, then the greatest id.
+// bestFuzzyMatch prefers the lowest rank, then an alias over a dated id, then the greatest id.
 func bestFuzzyMatch(matches []Model) (Model, bool) {
 	if len(matches) == 0 {
 		return Model{}, false
 	}
-	var aliases []Model
+	lowest := matches[0].Rank
+	for _, m := range matches[1:] {
+		if m.Rank < lowest {
+			lowest = m.Rank
+		}
+	}
+	ranked := make([]Model, 0, len(matches))
 	for _, m := range matches {
+		if m.Rank == lowest {
+			ranked = append(ranked, m)
+		}
+	}
+	var aliases []Model
+	for _, m := range ranked {
 		if isModelAlias(m.ID) {
 			aliases = append(aliases, m)
 		}
 	}
-	pool := matches
+	pool := ranked
 	if len(aliases) > 0 {
 		pool = aliases
 	}

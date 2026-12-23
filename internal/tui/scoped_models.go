@@ -192,10 +192,15 @@ func (p *scopedModelsPicker) rebuildKeeping(keep string) {
 		label := id
 		meta := "[unavailable]"
 		aux := ""
+		rank := 0
 		if ok {
 			label = mod.ID
+			if mod.Label != "" {
+				label += " · " + mod.Label
+			}
 			meta = "[" + mod.Provider + "]"
 			aux = mod.ID
+			rank = mod.Rank
 		}
 		if !p.enabled.all {
 			if !ok || !p.enabled.isEnabled(id) {
@@ -204,7 +209,7 @@ func (p *scopedModelsPicker) rebuildKeeping(keep string) {
 				label += " ✓"
 			}
 		}
-		items = append(items, pickerItem{ID: id, Label: label, Meta: meta, Aux: aux})
+		items = append(items, pickerItem{ID: id, Label: label, Meta: meta, Aux: aux, Rank: rank})
 	}
 	p.setItems(items)
 	if keep != "" {

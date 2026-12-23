@@ -1,6 +1,7 @@
 package models
 
 import (
+	"sort"
 	"strings"
 	"sync"
 )
@@ -243,12 +244,12 @@ func Available(authenticated []string) []Model {
 	return out
 }
 
-// Search filters the catalog by a substring of provider/id/api.
+// Search filters the catalog by a substring of provider/id/api/label.
 func Search(q string) []Model {
 	return SearchIn(Catalog(), q)
 }
 
-// SearchIn filters models by a substring of provider/id/api.
+// SearchIn filters models by a substring of provider/id/api/label.
 func SearchIn(list []Model, q string) []Model {
 	q = strings.ToLower(strings.TrimSpace(q))
 	if q == "" {
@@ -256,12 +257,25 @@ func SearchIn(list []Model, q string) []Model {
 	}
 	var out []Model
 	for _, m := range list {
-		hay := strings.ToLower(m.Provider + "/" + m.ID + " " + m.API)
+		hay := strings.ToLower(m.Provider + "/" + m.ID + " " + m.API + " " + m.Label)
 		if strings.Contains(hay, q) {
 			out = append(out, m)
 		}
 	}
 	return out
+}
+
+// SortModelsForList orders models by provider, then rank, then id.
+func SortModelsForList(list []Model) {
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].Provider != list[j].Provider {
+			return list[i].Provider < list[j].Provider
+		}
+		if list[i].Rank != list[j].Rank {
+			return list[i].Rank < list[j].Rank
+		}
+		return list[i].ID < list[j].ID
+	})
 }
 
 // PickOpts selects the initial provider/model.
@@ -486,6 +500,12 @@ func mergeOverlay(providerID string, base, extra []Model) []Model {
 			}
 			if m.Name != "" {
 				out[i].Name = m.Name
+			}
+			if m.Rank != 0 {
+				out[i].Rank = m.Rank
+			}
+			if m.Label != "" {
+				out[i].Label = m.Label
 			}
 			if m.ContextWindow > 0 {
 				out[i].ContextWindow = m.ContextWindow

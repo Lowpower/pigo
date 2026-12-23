@@ -29,6 +29,7 @@ type pickerItem struct {
 	Label string
 	Meta  string
 	Aux   string
+	Rank  int
 }
 
 func (p *listPicker) setItems(items []pickerItem) {
@@ -37,8 +38,10 @@ func (p *listPicker) setItems(items []pickerItem) {
 }
 
 func (p *listPicker) applyFilter() {
-	p.filtered = fuzzyFilter(p.items, p.query, func(it pickerItem) string {
+	p.filtered = fuzzyFilterPenalty(p.items, p.query, func(it pickerItem) string {
 		return it.Label + " " + it.Meta + " " + it.Aux + " " + it.ID
+	}, func(it pickerItem) int {
+		return it.Rank * 5
 	})
 	if p.query != "" {
 		p.selected = 0

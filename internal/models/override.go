@@ -10,6 +10,8 @@ import (
 // Pointers and nil slices distinguish a missing key from an explicit zero.
 type modelOverride struct {
 	Name                          *string                   `json:"name"`
+	Rank                          *int                      `json:"rank"`
+	Label                         *string                   `json:"label"`
 	Reasoning                     *bool                     `json:"reasoning"`
 	ThinkingLevelMap              map[string]*string        `json:"thinkingLevelMap"`
 	Input                         *[]string                 `json:"input"`
@@ -85,6 +87,12 @@ func applyModelOverrides(providerID string, list []Model) []Model {
 func applyOneOverride(m Model, over modelOverride) Model {
 	if over.Name != nil {
 		m.Name = *over.Name
+	}
+	if over.Rank != nil {
+		m.Rank = *over.Rank
+	}
+	if over.Label != nil {
+		m.Label = *over.Label
 	}
 	if over.Reasoning != nil {
 		v := *over.Reasoning

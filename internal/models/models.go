@@ -39,9 +39,14 @@ type Model struct {
 	Provider string `json:"provider,omitempty"`
 	ID       string `json:"id"`
 	Name     string `json:"name,omitempty"`
-	Type     string `json:"type,omitempty"`
-	API      string `json:"api,omitempty"`
-	BaseURL  string `json:"baseUrl,omitempty"`
+	// Rank places this model among similar matches. Lower sorts first; unset is 0.
+	// Lookups compare rank across providers.
+	Rank int `json:"rank,omitempty"`
+	// Label is a short source note shown next to the model, such as "preset".
+	Label   string `json:"label,omitempty"`
+	Type    string `json:"type,omitempty"`
+	API     string `json:"api,omitempty"`
+	BaseURL string `json:"baseUrl,omitempty"`
 	// Headers are models.json request headers sent for every provider.
 	// A listed model replaces this map. Provider headers stay on UserJSONProvider
 	// and are applied on the request, so an omitted name keeps the provider value.

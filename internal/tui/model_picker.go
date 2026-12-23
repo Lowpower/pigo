@@ -120,6 +120,9 @@ func modelItems(list []models.Model, p modelPicker) []pickerItem {
 
 func (p modelPicker) formatItem(mod models.Model) pickerItem {
 	label := mod.ID
+	if mod.Label != "" {
+		label += " · " + mod.Label
+	}
 	if p.currentProv == mod.Provider && p.currentID == mod.ID {
 		label += " ✓"
 	}
@@ -131,6 +134,7 @@ func (p modelPicker) formatItem(mod models.Model) pickerItem {
 		Label: label,
 		Meta:  "[" + mod.Provider + "]",
 		Aux:   mod.ID,
+		Rank:  mod.Rank,
 	}
 }
 
@@ -156,6 +160,9 @@ func sortModelItems(items []pickerItem, p modelPicker) []pickerItem {
 		bp := strings.SplitN(b.ID, "/", 2)[0]
 		if ap != bp {
 			return ap < bp
+		}
+		if a.Rank != b.Rank {
+			return a.Rank < b.Rank
 		}
 		return a.ID < b.ID
 	}
