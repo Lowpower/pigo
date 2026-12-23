@@ -261,7 +261,9 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 			q = args[0]
 		}
 		ids := auth.AuthenticatedIDs(auth.Open(agentDir))
-		for _, m := range models.SearchIn(models.Available(ids), q) {
+		listed := models.SearchIn(models.Available(ids), q)
+		models.SortModelsForList(listed)
+		for _, m := range listed {
 			fmt.Fprintf(cmd.OutOrStdout(), "%s/%s\t%s\n", m.Provider, m.ID, m.API)
 		}
 		return nil

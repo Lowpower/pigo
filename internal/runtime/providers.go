@@ -296,7 +296,25 @@ func modelFromMap(provider string, m map[string]any) models.Model {
 	if raw, ok := m["samplingParams"].(map[string]any); ok {
 		md.SamplingParams = models.MergeSamplingParams(nil, raw)
 	}
+	md.Rank = asInt(m["rank"])
+	md.Label = asString(m["label"])
 	return md
+}
+
+func asInt(v any) int {
+	switch n := v.(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case json.Number:
+		i, _ := n.Int64()
+		return int(i)
+	default:
+		return 0
+	}
 }
 
 func expandEnvRef(s string) string {

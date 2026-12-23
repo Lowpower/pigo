@@ -305,6 +305,64 @@ func TestListModelsIncludesModelsJSONCustomProvider(t *testing.T) {
 	}
 }
 
+func TestListModelsSearchesLabelAndSortsByRank(t *testing.T) {
+	clearCatalogEnvs(t)
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		auth.UnregisterProvider("rank-list")
+		models.ClearOverlays()
+		models.UnregisterProvider("rank-list")
+	})
+	body := `{
+  "providers": {
+    "rank-list": {
+      "baseUrl": "https://example.invalid/v1",
+      "api": "openai-completions",
+      "apiKey": "sk-test",
+      "models": [
+        {"id": "qwen-draft", "rank": 3, "label": "hf cache"},
+        {"id": "qwen-preset", "rank": 0, "label": "preset"}
+      ]
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := newRootCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--list-models", "--offline", "--config-dir", dir})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	s := out.String()
+	preset := strings.Index(s, "rank-list/qwen-preset")
+	draft := strings.Index(s, "rank-list/qwen-draft")
+	if preset < 0 || draft < 0 || preset > draft {
+		t.Fatalf("rank order =\n%s", s)
+	}
+	if !strings.Contains(s, "rank-list/qwen-preset\topenai-completions") {
+		t.Fatalf("tsv format changed:\n%s", s)
+	}
+
+	cmd = newRootCmd()
+	out.Reset()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--list-models", "--list-models-query", "hf cache", "--offline", "--config-dir", dir})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	s = out.String()
+	if !strings.Contains(s, "rank-list/qwen-draft") {
+		t.Fatalf("label query missed draft:\n%s", s)
+	}
+	if strings.Contains(s, "rank-list/qwen-preset") {
+		t.Fatalf("label query kept preset:\n%s", s)
+	}
+}
+
 func TestResolvePromptInputFile(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "extra.md")

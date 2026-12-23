@@ -11,6 +11,8 @@ pigo --list-models
 
 A `provider/id` pattern selects that one model. A bare name is a substring match, and `*` is a glob.
 
+A model may set optional `rank` and `label`. Unset `rank` is 0. Lower rank sorts first, and the scale is shared across providers. `label` is a short source note such as `preset`. `--model` still matches an exact id first; a fuzzy pattern then keeps the lowest rank among similar candidates, then prefers an alias and the greatest id. `--list-models` keeps its `provider/id` and api columns, matches `label` in a query, and sorts by provider, rank, and id. `/model` and `/scoped-models` show `label` next to the id, match it in search, and add a small penalty per rank so a clearly better text match still wins.
+
 Thinking levels: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.
 Per-level token budgets: `settings.thinkingBudgets`. Per-model defaults:
 `settings.modelThinkingLevels`.
@@ -178,7 +180,7 @@ catalogs; prefer a distinct provider id. See [providers.md](providers.md).
 
 The patch is applied after `models` entries. `/model`, `--list-models`, the context window, cost, and cache warming all read the patched model.
 
-- `name`, `reasoning`, `input`, `contextWindow`, and `maxTokens` replace the current value. A missing field stays. `input: []` clears the input list. `0` is kept for `contextWindow` and `maxTokens`.
+- `name`, `reasoning`, `input`, `contextWindow`, `maxTokens`, `rank`, and `label` replace the current value. A missing field stays. `input: []` clears the input list. `0` is kept for `contextWindow`, `maxTokens`, and `rank`. An empty `label` clears the note.
 - `thinkingLevelMap`, `promptCache`, and `samplingParams` merge per key. A thinking level set to `null` clears that level.
 - `cost` replaces only the prices you set. `tiers`, when present, replaces the whole tier list.
 - `inputLimits` and `samplingParamsByThinkingLevel` merge with the current model.

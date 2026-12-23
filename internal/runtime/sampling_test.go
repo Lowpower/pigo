@@ -14,6 +14,21 @@ import (
 	"github.com/Lowpower/pigo/internal/models"
 )
 
+func TestModelFromMapRankAndLabel(t *testing.T) {
+	got := modelFromMap("local", map[string]any{
+		"id":    "qwen",
+		"rank":  float64(3),
+		"label": "hf cache",
+	})
+	if got.ID != "qwen" || got.Rank != 3 || got.Label != "hf cache" {
+		t.Fatalf("%+v", got)
+	}
+	legacy := modelFromMap("local", map[string]any{"id": "plain"})
+	if legacy.Rank != 0 || legacy.Label != "" {
+		t.Fatalf("legacy = %+v", legacy)
+	}
+}
+
 func TestModelFromMapSamplingParams(t *testing.T) {
 	got := modelFromMap("local", map[string]any{
 		"id": "m",
