@@ -2,11 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Lowpower/pigo/internal/mcp"
 	"github.com/Lowpower/pigo/internal/mcp/oauth"
@@ -124,6 +129,60 @@ func TestMCPListJSON(t *testing.T) {
 	if strings.Contains(out.String(), `"resources"`) {
 		t.Fatalf("disabled server reported resources: %s", out.String())
 	}
+}
+
+func TestMCPListPrintsUndeclarableNote(t *testing.T) {
+	agent := t.TempDir()
+	t.Setenv("PIGO_CODING_AGENT_DIR", agent)
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+
+	srv := httptest.NewServer(vectorSearchMCPServer())
+	t.Cleanup(srv.Close)
+	body := `{"mcpServers":{"docs":{"url":"` + srv.URL + `","exposure":"direct"}}}`
+	if err := os.WriteFile(filepath.Join(agent, "mcp.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	root := newRootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"mcp", "list"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err, out.String())
+	}
+	want := "vector only reachable from codemode (parameter names providers reject)"
+	if !strings.Contains(out.String(), "docs  ready  direct") || !strings.Contains(out.String(), want) {
+		t.Fatalf("stdout=%s", out.String())
+	}
+
+	out.Reset()
+	root = newRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"mcp", "list", "--json"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err, out.String())
+	}
+	var entries []mcp.ListEntry
+	if err := json.Unmarshal(out.Bytes(), &entries); err != nil {
+		t.Fatal(err, out.String())
+	}
+	if len(entries) != 1 || entries[0].Note != want {
+		t.Fatalf("entries=%+v\n%s", entries, out.String())
+	}
+}
+
+func vectorSearchMCPServer() http.Handler {
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "fake", Version: "0"}, nil)
+	schema := map[string]any{"type": "object", "properties": map[string]any{
+		"$vectorSearch": map[string]any{"type": "object"},
+	}}
+	server.AddTool(&sdkmcp.Tool{Name: "vector", Description: "Vector search.", InputSchema: schema}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "hits"}}}, nil
+	})
+	return sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server }, nil)
 }
 
 func TestMCPAddCwd(t *testing.T) {
