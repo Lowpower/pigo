@@ -5,6 +5,7 @@ import (
 
 	"github.com/Lowpower/pigo/internal/config"
 	"github.com/Lowpower/pigo/internal/ext"
+	"github.com/Lowpower/pigo/internal/mcp"
 	"github.com/Lowpower/pigo/internal/session"
 )
 
@@ -131,7 +132,20 @@ func (e *Engine) modelVisible(name string) bool {
 		loaded = e.loadedDeferred[name]
 	}
 	e.mu.Unlock()
-	return ext.ModelVisible(e.exposureOf(name), loaded)
+	if !ext.ModelVisible(e.exposureOf(name), loaded) {
+		return false
+	}
+	return e.mcpDeclarable(name)
+}
+
+// mcpDeclarable is false when an MCP tool's parameter names cannot be sent to
+// the model. Other tools stay declarable.
+func (e *Engine) mcpDeclarable(name string) bool {
+	info, ok := e.mcpInfo(name)
+	if !ok {
+		return true
+	}
+	return mcp.InputSchemaDeclarable(info.Schema)
 }
 
 // installActiveTools sets the session whitelist without writing a session entry.

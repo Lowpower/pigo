@@ -269,14 +269,15 @@ func specsFromTools(srv Server, tools []*sdkmcp.Tool) []ToolSpec {
 		if alias := ToolAlias(srv.Name, tool.Name, registered); alias != "" {
 			aliases = append(aliases, alias)
 		}
+		schema := inputSchema(tool.InputSchema)
 		out = append(out, ToolSpec{
 			Server:       srv.Name,
 			Remote:       tool.Name,
 			Name:         registered,
 			Description:  tool.Description,
-			Schema:       inputSchema(tool.InputSchema),
+			Schema:       schema,
 			OutputSchema: schemaMap(tool.OutputSchema),
-			Exposure:     srv.Config.ExposureFor(tool.Name),
+			Exposure:     DeclaredExposure(srv.Config.ExposureFor(tool.Name), schema),
 			Namespace:    Namespace(srv.Name),
 			Aliases:      aliases,
 		})

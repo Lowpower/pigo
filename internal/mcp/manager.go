@@ -24,6 +24,7 @@ type Status struct {
 	Status       string
 	HasResources bool
 	Err          string
+	Note         string
 }
 
 // Manager connects configured servers in the background.
@@ -469,6 +470,7 @@ func (m *Manager) Statuses() []Status {
 			Description:  Summary(srv.spec.Config.Description, srv.instructions),
 			Status:       srv.status,
 			HasResources: srv.hasResources,
+			Note:         UndeclarableNote(srv.spec.Config, srv.tools),
 		}
 		if srv.err != nil {
 			st.Err = srv.err.Error()

@@ -98,6 +98,9 @@ func (e *Engine) rankSearch(query string, limit int) []searchHit {
 		default:
 			continue
 		}
+		if !e.mcpDeclarable(name) {
+			continue
+		}
 		meta := toolsearch.Meta{Name: name, Description: tool.Description(), Schema: tool.Schema()}
 		if info, ok := e.toolInfo(name); ok {
 			if info.Description != "" {

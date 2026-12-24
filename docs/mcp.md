@@ -77,6 +77,13 @@ not loaded, and the error names both.
 wins over a pattern. `*` matches any characters. Among patterns, the first
 match wins.
 
+A `direct` or `model-only` tool whose input schema uses a property name
+providers reject, such as `$vectorSearch`, is registered as `codemode`. The
+schema is left unchanged. `tool_search` does not load a tool with such a
+name. `/mcp` and `pigo mcp list` say the tool is only reachable from
+codemode. When that happens, pigo enables `codemode` unless `--tools` named
+an explicit set.
+
 A server blocks the first prompt only when its exposure is `direct` or a
 `toolExposure` rule is `direct`. Other servers connect in the background.
 A later call, `tool_search`, or a tool whose `reachesTools` names one of them

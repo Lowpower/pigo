@@ -192,6 +192,7 @@ type Engine struct {
 	projectTrust   ProjectTrustInfo
 	mcpNames       map[string]bool
 	mcpInfos       map[string]ext.ToolInfo
+	mcpNoted       map[string]bool
 	mcpSectionText string
 	mcpEventNames  []string
 
