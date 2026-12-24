@@ -8,9 +8,11 @@ import (
 var overflowPatterns = compileAll([]string{
 	`prompt (?:is )?too long`,
 	`prompt exceeds max length`,
-	`request_too_large`,
+	`(?:^|[^a-z0-9_])request_too_large(?:[^a-z0-9_]|$)`,
+	`decoded body exceeds \d+ bytes`,
 	`input is too long for requested model`,
 	`exceeds the context window`,
+	`context window exceeded`,
 	`exceeds (?:the )?(?:model'?s )?maximum context length(?: of [\d,]+ tokens?|\s*\([\d,]+\))`,
 	`input token count.*exceeds the maximum`,
 	`maximum prompt length is \d+`,
@@ -31,6 +33,9 @@ var overflowPatterns = compileAll([]string{
 	`context[_ ]length[_ ]exceeded`,
 	`too many tokens`,
 	`token limit exceeded`,
+	// HTTP 413 is request-size overflow. Match pigo prefixes and a leading
+	// status, not a 413 mentioned only in the body.
+	`^(?:[\w -]+ API error \(?413\)?:|413(?:\s|:|$))`,
 })
 
 var cerebrasBodylessOverflow = regexp.MustCompile(`(?i)^4(?:00|13)\s*(?:status code)?\s*\(no body\)`)
