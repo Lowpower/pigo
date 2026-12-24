@@ -24,6 +24,7 @@ const maxConcurrentModelCalls = 4
 // stringify the promise.
 const ToolDescription = "Run one JavaScript script (top-level await and return). " +
 	"Call a tool with await tools.<name>(args). " +
+	"await api() looks up namespaces and tools before first use. " +
 	"await searchTools(), await describeTool(), and await describeNamespace() find tools that are not listed on this tool. " +
 	"ALL_TOOLS lists every callable tool. " +
 	"text(), image(), console, store(), and load() keep output and small JSON values. " +
@@ -179,14 +180,8 @@ func (r *runner) prelude() string {
 	}
 	b.WriteString("};\n")
 	b.WriteString("Object.freeze(__tools);\n")
-	b.WriteString("const tools = new Proxy(__tools, {\n")
-	b.WriteString("  get(target, prop) {\n")
-	b.WriteString("    if (typeof prop !== \"string\" && typeof prop !== \"number\") return target[prop];\n")
-	b.WriteString("    const key = String(prop);\n")
-	b.WriteString("    if (Object.prototype.hasOwnProperty.call(target, key)) return target[key];\n")
-	b.WriteString("    return () => __pigo(\"missing\", {name: key});\n")
-	b.WriteString("  }\n")
-	b.WriteString("});\n")
+	b.WriteString(toolsProxyJS())
+	b.WriteString("async function api() { return __pigo(\"api\", {args: Array.prototype.slice.call(arguments)}); }\n")
 	b.WriteString("async function text(value) { return __pigo(\"text\", {value}); }\n")
 	b.WriteString("async function image(value) { return __pigo(\"image\", {value}); }\n")
 	b.WriteString("async function store(key, value) { return __pigo(\"store\", {key, value}); }\n")
@@ -268,7 +263,12 @@ func (r *runner) bridge(ctx context.Context, args []any) (string, error) {
 		return r.callTool(ctx, body)
 	case "missing":
 		name, _ := body["name"].(string)
+		if ns, _ := body["namespace"].(bool); ns {
+			return "", fmt.Errorf("tools.%s is a namespace, not a tool", name)
+		}
 		return "", fmt.Errorf("%s", suggest(name, r.visible))
+	case "api":
+		return r.api(body)
 	case "text":
 		return r.addText(ctx, display(body["value"]))
 	case "image":
@@ -299,7 +299,7 @@ func (r *runner) bridge(ctx context.Context, args []any) (string, error) {
 
 func (r *runner) callTool(ctx context.Context, body map[string]any) (string, error) {
 	name, _ := body["name"].(string)
-	tool, ok := r.lookup(name)
+	tool, ok := r.lookupCall(name)
 	if !ok {
 		return "", fmt.Errorf("%s", suggest(name, r.visible))
 	}
@@ -355,6 +355,16 @@ func (r *runner) lookup(name string) (Tool, bool) {
 		return t, true
 	}
 	return Tool{}, false
+}
+
+func (r *runner) lookupCall(name string) (Tool, bool) {
+	if t, ok := r.lookup(name); ok {
+		return t, true
+	}
+	if t, ok := findToolNamed(r.visible, name); ok {
+		return t, true
+	}
+	return namespaceCall(r.visible, r.groups, name)
 }
 
 func (r *runner) store(body map[string]any) (string, error) {

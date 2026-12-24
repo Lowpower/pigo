@@ -50,7 +50,7 @@ func TestCodemodeScriptCallsBash(t *testing.T) {
 	if tool == nil {
 		t.Fatal("codemode was not registered")
 	}
-	if !strings.Contains(tool.Description(), "await searchTools()") || strings.Contains(tool.Description(), "pi.dev") {
+	if !strings.Contains(tool.Description(), "await api()") || !strings.Contains(tool.Description(), "await searchTools()") || strings.Contains(tool.Description(), "pi.dev") {
 		t.Fatal(tool.Description())
 	}
 	if !strings.Contains(e.System, "- codemode: Run JavaScript that calls other tools") ||
@@ -67,10 +67,10 @@ func TestCodemodeScriptCallsBash(t *testing.T) {
 		t.Fatalf("bash %q err %v", out, isErr)
 	}
 	out, isErr = tool.Execute(ctx, map[string]any{
-		"code": `await tools.Bash({})`,
+		"code": `const r = await tools.Bash({command:"printf hi"}); return r.output`,
 	})
-	if !isErr || !strings.Contains(out, "tools.bash") {
-		t.Fatalf("suggest %q err %v", out, isErr)
+	if isErr || !strings.HasPrefix(out, "hi") {
+		t.Fatalf("unique %q err %v", out, isErr)
 	}
 	out, isErr = tool.Execute(ctx, map[string]any{
 		"code": `await models.classify({provider:"x", id:"y"}, {});`,

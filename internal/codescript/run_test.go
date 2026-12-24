@@ -35,7 +35,7 @@ func TestScriptBashStdout(t *testing.T) {
 }
 
 func TestScriptUnknownToolSuggests(t *testing.T) {
-	_, err := Run(context.Background(), `await tools.Bash({})`, Env{
+	_, err := Run(context.Background(), `await tools.bsh({})`, Env{
 		Tools: []Tool{{Name: "bash"}},
 		Exec: func(context.Context, string, map[string]any) (string, bool) {
 			t.Fatal("unknown tool ran")
@@ -44,6 +44,39 @@ func TestScriptUnknownToolSuggests(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "tools.bash") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func TestScriptUniqueToolCall(t *testing.T) {
+	var called string
+	res, err := Run(context.Background(), `return await tools.Bash({command:"ok"})`, Env{
+		Tools: []Tool{{Name: "bash"}},
+		Exec: func(_ context.Context, name string, args map[string]any) (string, bool) {
+			called = name
+			if args["command"] != "ok" {
+				t.Fatalf("args %#v", args)
+			}
+			return "ran", false
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if called != "bash" || res.Value != "ran" {
+		t.Fatalf("called %q value %q", called, res.Value)
+	}
+}
+
+func TestScriptAmbiguousToolCall(t *testing.T) {
+	_, err := Run(context.Background(), `await tools.deletefile({})`, Env{
+		Tools: []Tool{{Name: "deleteFile"}, {Name: "delete_file"}},
+		Exec: func(context.Context, string, map[string]any) (string, bool) {
+			t.Fatal("ambiguous tool ran")
+			return "", true
+		},
+	})
+	if err == nil {
+		t.Fatal("ambiguous call succeeded")
 	}
 }
 
