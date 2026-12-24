@@ -16,6 +16,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Lowpower/pigo/internal/ai"
+	"github.com/Lowpower/pigo/internal/codescript"
 	"github.com/Lowpower/pigo/internal/config"
 	"github.com/Lowpower/pigo/internal/ext"
 	"github.com/Lowpower/pigo/internal/mcp"
@@ -190,6 +191,45 @@ func TestMCPStructuredContentAndDirectWait(t *testing.T) {
 	}
 	if _, ok := e.LookupTool("mcp__web__box"); !ok {
 		t.Fatal("lookup missed the tool")
+	}
+}
+
+func TestScriptEnvNamespacesIncludeMCP(t *testing.T) {
+	srv := httptest.NewServer(boxMCPServer(0))
+	t.Cleanup(srv.Close)
+	mgr := mcp.New([]mcp.Server{{
+		Name: "web",
+		Config: mcp.Config{
+			URL: srv.URL, Enabled: true, Exposure: "codemode", Description: "box tools",
+		},
+	}}, t.TempDir())
+	mgr.Start(context.Background())
+	t.Cleanup(mgr.Close)
+	waitServer(t, mgr, "web")
+
+	off := false
+	e := &Engine{
+		mcp:   mgr,
+		Tools: tools.NewRegistry(),
+		Opts:  Options{Cwd: t.TempDir(), Config: config.Config{CompactionOn: &off}},
+	}
+	e.installMCPTools()
+	env := e.scriptEnv()
+	var found bool
+	for _, ns := range env.Namespaces {
+		if ns.Name == "mcp__web" && ns.Description == "box tools" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("namespaces=%+v", env.Namespaces)
+	}
+	res, err := codescript.Run(context.Background(), `return await api("web")`, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Value, "tools.mcp__web__") {
+		t.Fatalf("api=%q", res.Value)
 	}
 }
 

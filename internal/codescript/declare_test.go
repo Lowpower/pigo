@@ -98,7 +98,8 @@ func TestNamespaceDashAndAlias(t *testing.T) {
 }
 
 func TestToolDescriptionStaysSpecific(t *testing.T) {
-	if !strings.Contains(ToolDescription, "await searchTools()") ||
+	if !strings.Contains(ToolDescription, "await api()") ||
+		!strings.Contains(ToolDescription, "await searchTools()") ||
 		!strings.Contains(ToolDescription, "await describeTool()") ||
 		!strings.Contains(ToolDescription, "await describeNamespace()") ||
 		!strings.Contains(ToolDescription, "ALL_TOOLS") ||

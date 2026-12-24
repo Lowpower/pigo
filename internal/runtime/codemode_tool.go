@@ -10,6 +10,7 @@ import (
 	"github.com/Lowpower/pigo/internal/codescript"
 	"github.com/Lowpower/pigo/internal/ext"
 	"github.com/Lowpower/pigo/internal/llama"
+	"github.com/Lowpower/pigo/internal/mcp"
 	"github.com/Lowpower/pigo/internal/models"
 	"github.com/Lowpower/pigo/internal/tools"
 )
@@ -141,10 +142,11 @@ func (e *Engine) scriptEnv() codescript.Env {
 		}
 	}
 	return codescript.Env{
-		Tools:     list,
-		Active:    active,
-		ActiveSet: activeSet,
-		Store:     store,
+		Tools:      list,
+		Namespaces: e.scriptNamespaces(list),
+		Active:     active,
+		ActiveSet:  activeSet,
+		Store:      store,
 		Exec: func(ctx context.Context, name string, args map[string]any) (string, bool) {
 			if name == "codemode" || e.Tools == nil {
 				return "unknown tool: " + name, true
@@ -169,6 +171,64 @@ func (e *Engine) scriptEnv() codescript.Env {
 			return e.doHostGenerateImages(ctx, args)
 		},
 	}
+}
+
+func (e *Engine) scriptNamespaces(tools []codescript.Tool) []codescript.Namespace {
+	index := map[string]int{}
+	var out []codescript.Namespace
+	add := func(ns codescript.Namespace) {
+		if ns.Name == "" {
+			return
+		}
+		key := strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(ns.Name, "mcp__"), "-", "_"))
+		if i, ok := index[key]; ok {
+			if out[i].Description == "" {
+				out[i].Description = ns.Description
+			}
+			if out[i].Instructions == "" {
+				out[i].Instructions = ns.Instructions
+			}
+			out[i].Aliases = append(out[i].Aliases, ns.Aliases...)
+			return
+		}
+		index[key] = len(out)
+		out = append(out, ns)
+	}
+	if e != nil && e.mcp != nil {
+		for _, st := range e.mcp.Statuses() {
+			ns := codescript.Namespace{
+				Name:        mcp.Namespace(st.Name),
+				Description: st.Description,
+				Aliases:     []string{st.Name, mcp.Canon(st.Name)},
+			}
+			if text, ok := e.mcp.NamespaceText(st.Name); ok {
+				ns.Name = text.Name
+				if text.Description != "" {
+					ns.Description = text.Description
+				}
+				ns.Instructions = text.Instructions
+			}
+			add(ns)
+		}
+	}
+	if e != nil {
+		for _, h := range e.Hosts {
+			if h == nil {
+				continue
+			}
+			for _, info := range h.ToolInfos() {
+				if info.Namespace != "" {
+					add(codescript.Namespace{Name: info.Namespace})
+				}
+			}
+		}
+	}
+	for _, tool := range tools {
+		if tool.Namespace != "" {
+			add(codescript.Namespace{Name: tool.Namespace})
+		}
+	}
+	return out
 }
 
 func (e *Engine) scriptModelList(kind, provider string, available bool) ([]codescript.ModelInfo, error) {
