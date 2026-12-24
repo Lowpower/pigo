@@ -21,6 +21,8 @@ func TestPrintJSONOverflowCompactsAndRetriesOnce(t *testing.T) {
 	}{
 		{"provider error", errorReply("prompt is too long: 300000 tokens > 200000 maximum"), true},
 		{"zai exceeds max length", errorReply(`400 {"code":"1261","message":"Prompt exceeds max length"}`), true},
+		{"opencode go body limit", errorReply(`400: {"param":null,"type":"invalid_request_error","code":"invalid_request_error","message":"Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes (request_id: gw-ede9672ddf8c-33635dd)"}`), true},
+		{"http 413", errorReply(`openai API error 413: {"message":"failed to parse request","code":""}`), true},
 		{"stop length", func(ctx context.Context, _ ai.Context, _ ai.Options) (*ai.EventStream, error) {
 			return ai.EmitMessage(ctx, &ai.AssistantMessage{
 				Role:       ai.RoleAssistant,
@@ -98,6 +100,44 @@ func TestPrintJSONOverflowCompactsAndRetriesOnce(t *testing.T) {
 				t.Fatalf("willRetry true then false missing:\n%s", s)
 			}
 		})
+	}
+}
+
+func TestPrintJSONPluginRequestTooLargeDoesNotCompact(t *testing.T) {
+	var calls int32
+	e := &Engine{
+		Provider: "openai",
+		Tools:    tools.NewRegistry(),
+		Opts: Options{Config: config.Config{
+			Provider:         "openai",
+			Model:            "gpt-5",
+			KeepRecentTokens: 1,
+			Retry: config.RetrySettings{
+				Enabled:     boolPtr(true),
+				MaxRetries:  intPtr(3),
+				BaseDelayMs: intPtr(1),
+			},
+		}},
+		Stream: func(ctx context.Context, req ai.Context, opts ai.Options) (*ai.EventStream, error) {
+			atomic.AddInt32(&calls, 1)
+			return errorReply(`400 {"code":"plugin_request_too_large","message":"plugin input rejected"}`)(ctx, req, opts)
+		},
+	}
+	wireQueues(e)
+	var out bytes.Buffer
+	err := e.PrintJSON(context.Background(), &out, compactableMsgs(), "next", nil)
+	if err == nil {
+		t.Fatal("plugin error should stay an error")
+	}
+	if atomic.LoadInt32(&calls) != 1 {
+		t.Fatalf("calls=%d want 1", calls)
+	}
+	s := out.String()
+	if strings.Contains(s, `"reason":"overflow"`) {
+		t.Fatalf("plugin error must not compact:\n%s", s)
+	}
+	if strings.Contains(s, `"type":"auto_retry_start"`) {
+		t.Fatalf("plugin error must not retry:\n%s", s)
 	}
 }
 
