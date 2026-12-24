@@ -132,14 +132,14 @@ func TestModelOnlyUndeclarableMCPToolIsDemoted(t *testing.T) {
 func TestDemotedMCPToolEnablesCodemode(t *testing.T) {
 	srv := httptest.NewServer(schemaMCPServer(true))
 	t.Cleanup(srv.Close)
-	agent := t.TempDir()
+	agentDir := t.TempDir()
 	cwd := t.TempDir()
 	body := fmt.Sprintf(`{"mcpServers":{"docs":{"url":%q,"exposure":"direct"}}}`, srv.URL)
-	if err := os.WriteFile(filepath.Join(agent, "mcp.json"), []byte(body), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(agentDir, "mcp.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	e, err := New(context.Background(), Options{
-		AgentDir: agent, Cwd: cwd, Offline: true,
+		AgentDir: agentDir, Cwd: cwd, Offline: true,
 		NoExtensions: true, NoSkills: true, NoPromptTpls: true, NoThemes: true,
 		Config: config.Config{Provider: "anthropic", Model: "claude-sonnet-4"},
 	})
@@ -156,6 +156,13 @@ func TestDemotedMCPToolEnablesCodemode(t *testing.T) {
 	}
 	if toolListHasName(e.providerTools(), "mcp__docs__vector") {
 		t.Fatalf("demoted tool declared: %v", namesOf(e.providerTools()))
+	}
+	out, isErr := e.Executor().Execute(context.Background(), agent.ToolCall{
+		ID: "call-vector", Name: "codemode",
+		Args: map[string]any{"code": `return await tools.mcp__docs__vector({})`},
+	})
+	if isErr || !strings.Contains(out, "hits") {
+		t.Fatalf("codemode call = %q err %v", out, isErr)
 	}
 }
 

@@ -200,6 +200,9 @@ func runMCPList(ctx context.Context, out, errw io.Writer, asJSON bool) error {
 			if entry.Error != "" {
 				line += "  " + entry.Error
 			}
+			if entry.Note != "" {
+				line += "  " + entry.Note
+			}
 			fmt.Fprintln(out, line)
 		}
 	}
