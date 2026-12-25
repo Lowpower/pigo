@@ -66,7 +66,9 @@ type Progress struct {
 
 // ServerProps is GET /props.
 type ServerProps struct {
-	ModelsAutoload bool `json:"models_autoload"`
+	ModelsAutoload        bool     `json:"models_autoload"`
+	ChatTemplate          string   `json:"chat_template,omitempty"`
+	ReasoningEffortLevels []string `json:"reasoning_effort_levels,omitempty"`
 }
 
 // Client talks to a llama.cpp router.
@@ -195,16 +197,52 @@ func (c *Client) List(reload bool) ([]ModelInfo, error) {
 
 // Props returns GET /props.
 func (c *Client) Props() (ServerProps, error) {
-	payload, err := c.request(http.MethodGet, "/props", nil)
+	return c.props("")
+}
+
+// ModelProps returns GET /props for one model. autoload=false keeps an
+// unloaded model from loading and leaves a sleeping model asleep.
+func (c *Client) ModelProps(model string) (ServerProps, error) {
+	return c.props(model)
+}
+
+func (c *Client) props(model string) (ServerProps, error) {
+	path := "/props"
+	if model != "" {
+		q := url.Values{}
+		q.Set("model", model)
+		q.Set("autoload", "false")
+		path += "?" + q.Encode()
+	}
+	payload, err := c.request(http.MethodGet, path, nil)
 	if err != nil {
 		return ServerProps{}, err
 	}
+	return parseServerProps(payload), nil
+}
+
+func parseServerProps(payload []byte) ServerProps {
 	var raw map[string]any
 	if json.Unmarshal(payload, &raw) != nil {
-		return ServerProps{}, nil
+		return ServerProps{}
 	}
 	autoload, _ := raw["models_autoload"].(bool)
-	return ServerProps{ModelsAutoload: autoload}, nil
+	tmpl, _ := raw["chat_template"].(string)
+	var levels []string
+	if caps, ok := raw["chat_template_caps"].(map[string]any); ok {
+		if rawLevels, ok := caps["reasoning_effort_levels"].([]any); ok {
+			for _, item := range rawLevels {
+				if s, ok := item.(string); ok {
+					levels = append(levels, s)
+				}
+			}
+		}
+	}
+	return ServerProps{
+		ModelsAutoload:        autoload,
+		ChatTemplate:          tmpl,
+		ReasoningEffortLevels: levels,
+	}
 }
 
 // Load POSTs /models/load.

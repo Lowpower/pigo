@@ -62,6 +62,15 @@ Every other selectable llama.cpp model gains a `llama-cpp-classify` row, which
 reads next-token label probabilities from the server root (`/tokenize`,
 `/apply-template`, `/completion`) and does not report token usage.
 
+llama.cpp chat models take thinking support from the router `/props` of each
+loaded or sleeping model. If `chat_template_caps.reasoning_effort_levels`
+lists effort values, `/thinking` offers exactly those levels and the request
+sends `enable_thinking` plus `reasoning_effort` in `chat_template_kwargs`.
+A chosen level also turns thinking on when the server default is off. A
+template that only reads `enable_thinking` offers `off` and `medium`. A model
+with no template information is treated as non-reasoning. Unloaded models keep
+the thinking support found while they last ran.
+
 Built-in classifiers besides GPT-6 Luna are TypeSafe `jev-latest`, OpenRouter
 `typesafe/jev-1.13` and `~typesafe/jev-latest`, Cloudflare Workers AI
 `typesafe/jev`, `@cf/cloudflare/clef`, and `@cf/cloudflare/clef-flash`, Vercel
