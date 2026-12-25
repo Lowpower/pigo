@@ -4,6 +4,7 @@ package prompt
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -120,4 +121,17 @@ func canonicalize(path string) string {
 		return path
 	}
 	return resolved
+}
+
+// contextPathKey identifies a context file for dedupe: real path, then
+// Windows case folding. Display and reads still use the discovered path.
+func contextPathKey(path string) string {
+	return pathComparisonKey(canonicalize(path), runtime.GOOS == "windows")
+}
+
+func pathComparisonKey(path string, foldCase bool) string {
+	if foldCase {
+		return strings.ToLower(path)
+	}
+	return path
 }

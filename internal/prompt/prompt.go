@@ -235,10 +235,14 @@ func ContextFilePaths(cwd, agentDir string) []string {
 	var paths []string
 	seen := map[string]bool{}
 	add := func(p string) {
-		if p == "" || seen[p] || !fileExists(p) {
+		if p == "" || !fileExists(p) {
 			return
 		}
-		seen[p] = true
+		key := contextPathKey(p)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
 		paths = append(paths, p)
 	}
 	if agentDir != "" {
@@ -257,9 +261,12 @@ func ContextFilePaths(cwd, agentDir string) []string {
 	shadowed := shadowedContextFile(dir)
 	var ancestors []string
 	for {
-		if p := contextFileInDir(dir); p != "" && !contextFileShadowed(dir, p, shadowed) && !seen[p] {
-			ancestors = append([]string{p}, ancestors...)
-			seen[p] = true
+		if p := contextFileInDir(dir); p != "" && !contextFileShadowed(dir, p, shadowed) {
+			key := contextPathKey(p)
+			if !seen[key] {
+				ancestors = append([]string{p}, ancestors...)
+				seen[key] = true
+			}
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {

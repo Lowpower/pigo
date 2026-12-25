@@ -3,6 +3,7 @@ package prompt
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -223,6 +224,106 @@ func TestAgentDirContextFileOnce(t *testing.T) {
 	got := filterUnder(ContextFilePaths(dir, dir), dir)
 	if len(got) != 1 || got[0] != agents {
 		t.Fatalf("paths=%v", got)
+	}
+}
+
+func TestAgentDirSymlinkToAncestorLoadsOnce(t *testing.T) {
+	temp := t.TempDir()
+	shared := filepath.Join(temp, "shared")
+	project := filepath.Join(shared, "project")
+	linkedAgent := filepath.Join(temp, "linked-agent")
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shared, "AGENTS.md"), []byte("shared instructions"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, linkedAgent); err != nil {
+		t.Fatal(err)
+	}
+	got := filterUnder(ContextFilePaths(project, linkedAgent), shared, linkedAgent)
+	want := []string{filepath.Join(linkedAgent, "AGENTS.md")}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("paths=%v want %v", got, want)
+	}
+	built := Build(Options{Cwd: project, AgentDir: linkedAgent})
+	if n := strings.Count(built, "shared instructions"); n != 1 {
+		t.Fatalf("injected %d times:\n%s", n, built)
+	}
+}
+
+func TestAncestorSymlinkToGlobalContextLoadsOnce(t *testing.T) {
+	cwd := t.TempDir()
+	agent := t.TempDir()
+	global := filepath.Join(agent, "AGENTS.md")
+	if err := os.WriteFile(global, []byte("global instructions"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(global, filepath.Join(cwd, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	got := filterUnder(ContextFilePaths(cwd, agent), cwd, agent)
+	want := []string{global}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("paths=%v want %v", got, want)
+	}
+	built := Build(Options{Cwd: cwd, AgentDir: agent})
+	if n := strings.Count(built, "global instructions"); n != 1 {
+		t.Fatalf("injected %d times:\n%s", n, built)
+	}
+}
+
+func TestDistinctContextFilesWithSameContentStayOrdered(t *testing.T) {
+	cwd := t.TempDir()
+	agent := t.TempDir()
+	global := filepath.Join(agent, "AGENTS.md")
+	local := filepath.Join(cwd, "AGENTS.md")
+	if err := os.WriteFile(global, []byte("same instructions"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, []byte("same instructions"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := filterUnder(ContextFilePaths(cwd, agent), cwd, agent)
+	want := []string{global, local}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("paths=%v want %v", got, want)
+	}
+}
+
+func TestWindowsCaseAliasLoadsContextOnce(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows paths are case-insensitive")
+	}
+	temp := t.TempDir()
+	demo := filepath.Join(temp, "Demo")
+	project := filepath.Join(demo, "proj")
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(demo, "AGENTS.md"), []byte("demo instructions"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := filterUnder(ContextFilePaths(project, filepath.Join(temp, "demo")), demo, filepath.Join(temp, "demo"))
+	if len(got) != 1 {
+		t.Fatalf("paths=%v", got)
+	}
+	built := Build(Options{Cwd: project, AgentDir: filepath.Join(temp, "demo")})
+	if n := strings.Count(built, "demo instructions"); n != 1 {
+		t.Fatalf("injected %d times:\n%s", n, built)
+	}
+}
+
+func TestPathComparisonKeyFoldsCaseOnlyWhenAsked(t *testing.T) {
+	raw := `C:\Temp\Demo\AGENTS.md`
+	if got := pathComparisonKey(raw, true); got != `c:\temp\demo\agents.md` {
+		t.Fatalf("folded=%q", got)
+	}
+	if got := pathComparisonKey(raw, false); got != raw {
+		t.Fatalf("unfolded=%q", got)
+	}
+	if got := pathComparisonKey(`/tmp/Demo/AGENTS.md`, false); got != `/tmp/Demo/AGENTS.md` {
+		t.Fatalf("unix=%q", got)
 	}
 }
 
