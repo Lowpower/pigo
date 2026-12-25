@@ -471,6 +471,84 @@ func openRouterBody(t *testing.T, id, level string) map[string]any {
 	return req
 }
 
+func TestLlamaChatTemplateThinkingRequest(t *testing.T) {
+	on := true
+	low, medium, xhigh, none := "low", "medium", "xhigh", "none"
+	models.RegisterProvider(models.ProviderSpec{
+		ID: "llama-think", DefaultAPI: "openai-completions", DefaultID: "qwen",
+		Models: []models.Model{
+			{
+				Provider: "llama-think", ID: "qwen", Reasoning: &on,
+				ThinkingLevelMap: map[string]*string{
+					"minimal": nil, "low": &low, "medium": &medium, "high": nil, "xhigh": &xhigh, "max": nil,
+				},
+				Compat: &models.Compat{
+					ThinkingFormat: "chat-template",
+					ChatTemplateKwargs: map[string]any{
+						"enable_thinking":  map[string]any{"$var": "thinking.enabled"},
+						"reasoning_effort": map[string]any{"$var": "thinking.effort"},
+					},
+				},
+			},
+			{
+				Provider: "llama-think", ID: "none-off", Reasoning: &on,
+				ThinkingLevelMap: map[string]*string{
+					"off": &none, "minimal": nil, "low": &low, "medium": nil, "high": nil, "xhigh": nil, "max": nil,
+				},
+				Compat: &models.Compat{
+					ThinkingFormat: "chat-template",
+					ChatTemplateKwargs: map[string]any{
+						"enable_thinking":  map[string]any{"$var": "thinking.enabled"},
+						"reasoning_effort": map[string]any{"$var": "thinking.effort"},
+					},
+				},
+			},
+		},
+	})
+	t.Cleanup(func() { models.UnregisterProvider("llama-think") })
+
+	body := func(id, level string) map[string]any {
+		t.Helper()
+		raw, err := buildOpenAIRequest(Context{Messages: []Message{{Role: RoleUser, Content: "hi"}}},
+			Options{Provider: "llama-think", Model: id, Thinking: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var req map[string]any
+		if err := json.Unmarshal(raw, &req); err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+
+	mediumReq := body("qwen", "medium")
+	if _, ok := mediumReq["reasoning_effort"]; ok {
+		t.Fatalf("top-level reasoning_effort = %#v", mediumReq["reasoning_effort"])
+	}
+	kwargs, _ := mediumReq["chat_template_kwargs"].(map[string]any)
+	if kwargs["enable_thinking"] != true || kwargs["reasoning_effort"] != "medium" {
+		t.Fatalf("medium kwargs = %#v", mediumReq["chat_template_kwargs"])
+	}
+
+	offReq := body("qwen", "off")
+	if _, ok := offReq["reasoning_effort"]; ok {
+		t.Fatalf("off top-level reasoning_effort = %#v", offReq["reasoning_effort"])
+	}
+	offKwargs, _ := offReq["chat_template_kwargs"].(map[string]any)
+	if offKwargs["enable_thinking"] != false {
+		t.Fatalf("off kwargs = %#v", offReq["chat_template_kwargs"])
+	}
+	if _, ok := offKwargs["reasoning_effort"]; ok {
+		t.Fatalf("off should omit reasoning_effort: %#v", offKwargs)
+	}
+
+	noneReq := body("none-off", "off")
+	noneKwargs, _ := noneReq["chat_template_kwargs"].(map[string]any)
+	if noneKwargs["enable_thinking"] != false || noneKwargs["reasoning_effort"] != "none" {
+		t.Fatalf("none off kwargs = %#v", noneReq["chat_template_kwargs"])
+	}
+}
+
 func TestBuildOpenAIRequestThinkingFormats(t *testing.T) {
 	models.RegisterProvider(models.ProviderSpec{
 		ID: "fmt-test", DefaultAPI: "openai-completions", DefaultID: "m",

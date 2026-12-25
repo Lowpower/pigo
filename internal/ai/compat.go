@@ -417,27 +417,34 @@ func resolveTemplateVars(raw any, thinkingOn bool, effort string) map[string]any
 func substTemplateMap(m map[string]any, thinkingOn bool, effort string) map[string]any {
 	out := make(map[string]any, len(m))
 	for k, v := range m {
-		out[k] = substTemplateValue(v, thinkingOn, effort)
+		resolved, omit := substTemplateValue(v, thinkingOn, effort)
+		if omit {
+			continue
+		}
+		out[k] = resolved
 	}
 	return out
 }
 
-func substTemplateValue(v any, thinkingOn bool, effort string) any {
+func substTemplateValue(v any, thinkingOn bool, effort string) (any, bool) {
 	switch t := v.(type) {
 	case map[string]any:
 		if ref, ok := t["$var"].(string); ok && len(t) == 1 {
 			switch ref {
 			case "thinking.enabled":
-				return thinkingOn
+				return thinkingOn, false
 			case "thinking.effort":
-				return effort
+				if effort == "" {
+					return nil, true
+				}
+				return effort, false
 			default:
-				return v
+				return v, false
 			}
 		}
-		return substTemplateMap(t, thinkingOn, effort)
+		return substTemplateMap(t, thinkingOn, effort), false
 	default:
-		return v
+		return v, false
 	}
 }
 

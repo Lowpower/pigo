@@ -139,3 +139,39 @@ func TestClientLoadAndWaitAndDownload(t *testing.T) {
 		t.Fatalf("after download=%+v", list)
 	}
 }
+
+func TestClientModelPropsReadsTemplateCaps(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/props" {
+			http.NotFound(w, r)
+			return
+		}
+		gotQuery = r.URL.RawQuery
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"chat_template": "{% if enable_thinking %}{{ reasoning_effort }}{% endif %}",
+			"chat_template_caps": map[string]any{
+				"reasoning_effort_levels": []string{"low", "medium", "xhigh"},
+			},
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	props, err := c.ModelProps("qwen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotQuery != "autoload=false&model=qwen" && gotQuery != "model=qwen&autoload=false" {
+		t.Fatalf("query = %q", gotQuery)
+	}
+	if !strings.Contains(props.ChatTemplate, "enable_thinking") {
+		t.Fatalf("template = %q", props.ChatTemplate)
+	}
+	if strings.Join(props.ReasoningEffortLevels, ",") != "low,medium,xhigh" {
+		t.Fatalf("levels = %#v", props.ReasoningEffortLevels)
+	}
+}
