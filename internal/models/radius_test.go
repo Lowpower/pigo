@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -412,5 +413,167 @@ func TestPrepareCatalogSeedsPublicRadiusOffline(t *testing.T) {
 	}
 	if !seen {
 		t.Fatal("offline seed missing balanced")
+	}
+	if _, ok := ModelOfType("classifier", "radius", "jev"); !ok {
+		t.Fatal("offline seed missing public classifier")
+	}
+	if _, ok := ModelOfType("image", "radius", "gemini-nano-banana-3"); !ok {
+		t.Fatal("offline seed missing public image model")
+	}
+}
+
+func TestRefreshRadiusLoadsClassifierAndImageModels(t *testing.T) {
+	t.Cleanup(ClearOverlays)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/config" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"baseUrl": "https://messages.example/v1",
+			"models": []map[string]any{
+				{"id": "balanced", "name": "Balanced Live"},
+			},
+			"decision": []map[string]any{
+				{"id": "jev", "name": "Jev", "input": []string{"text", "image", "audio"},
+					"cost": map[string]any{"input": 0.042}, "contextWindow": 262144},
+			},
+			"images": []map[string]any{
+				{"id": "text-only-bad", "name": "Not Image", "input": []string{"text"},
+					"output": []string{"text"}, "cost": map[string]any{"input": 0}},
+				{"id": "nano", "name": "Nano", "input": []string{"text", "audio", "image"},
+					"output": []string{"image", "video", "text"},
+					"cost":   map[string]any{"input": 1.5, "output": 7.5}},
+			},
+		})
+	}))
+	defer srv.Close()
+	t.Setenv("RADIUS_GATEWAY", srv.URL)
+	t.Setenv("RADIUS_API_KEY", "rk")
+	store := &MemoryStore{}
+	if err := refreshRadius(store); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Lookup("radius", "jev"); ok {
+		t.Fatal("classifier leaked into chat catalog")
+	}
+	clf, ok := ModelOfType("classifier", "radius", "jev")
+	if !ok || clf.API != "pigo-decision" || clf.BaseURL != "https://messages.example/v1" || clf.ContextWindow != 262144 {
+		t.Fatalf("classifier = %+v ok=%v", clf, ok)
+	}
+	if strings.Join(clf.Input, ",") != "text,image" {
+		t.Fatalf("classifier input = %v", clf.Input)
+	}
+	if _, ok := ModelOfType("image", "radius", "text-only-bad"); ok {
+		t.Fatal("image model without image output was kept")
+	}
+	img, ok := ModelOfType("image", "radius", "nano")
+	if !ok || img.API != "pigo-image" || img.BaseURL != "https://messages.example/v1" {
+		t.Fatalf("image = %+v ok=%v", img, ok)
+	}
+	if strings.Join(img.Input, ",") != "text,image" {
+		t.Fatalf("image input = %v", img.Input)
+	}
+	entry, found, err := store.Read("radius")
+	if err != nil || !found || len(entry.Models) != 3 {
+		t.Fatalf("store = %+v found=%v err=%v", entry.Models, found, err)
+	}
+}
+
+func TestPublicRadiusCatalogIncludesClassifierAndImage(t *testing.T) {
+	t.Setenv("RADIUS_GATEWAY", "")
+	t.Setenv("PIGO_RADIUS_GATEWAY", "")
+	if _, ok := Lookup("radius", "balanced"); !ok {
+		t.Fatal("chat default balanced missing")
+	}
+	clf, ok := ModelOfType("classifier", "radius", "jev")
+	if !ok || clf.API != "pigo-decision" || clf.BaseURL == "" {
+		t.Fatalf("public classifier = %+v ok=%v", clf, ok)
+	}
+	img, ok := ModelOfType("image", "radius", "gemini-nano-banana-3")
+	if !ok || img.API != "pigo-image" || img.BaseURL == "" {
+		t.Fatalf("public image = %+v ok=%v", img, ok)
+	}
+	for _, m := range Catalog() {
+		if m.Provider == "radius" && m.ModelType() != "chat" {
+			t.Fatalf("chat catalog includes %+v", m)
+		}
+	}
+}
+
+func TestRestoreRadiusStoreKeepsClassifierAndImage(t *testing.T) {
+	t.Cleanup(ClearOverlays)
+	store := &MemoryStore{}
+	if err := store.Write("radius", StoreEntry{Models: []Model{
+		{Provider: "radius", ID: "balanced", API: "pigo-messages", BaseURL: "https://cached.example/v1"},
+		{Provider: "radius", ID: "jev", Type: "classifier", API: "pigo-decision", BaseURL: "https://cached.example/v1"},
+		{Provider: "radius", ID: "nano", Type: "image", API: "pigo-image", BaseURL: "https://cached.example/v1"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	RestoreOverlays(store)
+	if _, ok := Lookup("radius", "balanced"); !ok {
+		t.Fatal("cached chat model missing")
+	}
+	if _, ok := Lookup("radius", "cheap"); ok {
+		t.Fatal("public chat id kept after cached gateway snapshot")
+	}
+	clf, ok := ModelOfType("classifier", "radius", "jev")
+	if !ok || clf.API != "pigo-decision" {
+		t.Fatalf("restored classifier = %+v ok=%v", clf, ok)
+	}
+	img, ok := ModelOfType("image", "radius", "nano")
+	if !ok || img.API != "pigo-image" {
+		t.Fatalf("restored image = %+v ok=%v", img, ok)
+	}
+}
+
+func TestCustomRadiusGatewayLoadsClassifierAndImage(t *testing.T) {
+	t.Cleanup(func() {
+		ClearOverlays()
+		UnregisterProvider("radius-dev")
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"baseUrl": "http://localhost:8788/v1",
+			"models":  []map[string]any{{"id": "auto", "name": "Radius Auto"}},
+			"decision": []map[string]any{
+				{"id": "local-judge", "name": "Judge", "input": []string{"text"}, "contextWindow": 8000},
+			},
+			"images": []map[string]any{
+				{"id": "local-pic", "name": "Pic", "input": []string{"text"}, "output": []string{"image"}},
+			},
+		})
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "models.json")
+	body := `{
+	  "providers": {
+	    "radius-dev": {"name": "Radius (dev)", "baseUrl": "` + srv.URL + `", "oauth": "radius"}
+	  }
+	}`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := LoadUserJSON(path); err != nil {
+		t.Fatal(err)
+	}
+	spec, ok := LookupProvider("radius-dev")
+	if !ok || spec.RefreshModels == nil {
+		t.Fatal("radius-dev missing")
+	}
+	if err := spec.RefreshModels(&MemoryStore{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ModelOfType("classifier", "radius-dev", "jev"); ok {
+		t.Fatal("custom gateway inherited the public classifier")
+	}
+	clf, ok := ModelOfType("classifier", "radius-dev", "local-judge")
+	if !ok || clf.API != "pigo-decision" {
+		t.Fatalf("custom classifier = %+v ok=%v", clf, ok)
+	}
+	img, ok := ModelOfType("image", "radius-dev", "local-pic")
+	if !ok || img.API != "pigo-image" {
+		t.Fatalf("custom image = %+v ok=%v", img, ok)
 	}
 }
