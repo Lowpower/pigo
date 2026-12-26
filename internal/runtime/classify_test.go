@@ -381,3 +381,56 @@ func hostHasModel(raw any, id string) bool {
 	}
 	return false
 }
+
+func TestHostClassifyPigoDecisionSendsSessionID(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/decision" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"answers": map[string]any{"approved": map[string]any{"type": "bool", "probability": 0.7}},
+			"usage":   map[string]any{"input": 8, "output": 1, "totalTokens": 9},
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	const provider = "radius-clf-host"
+	models.RegisterProvider(models.ProviderSpec{
+		ID: provider, DefaultAPI: "pigo-messages", DefaultID: "chatty",
+		Models: []models.Model{
+			{Provider: provider, ID: "chatty", API: "pigo-messages"},
+			{
+				Provider: provider, ID: "jev", Type: "classifier", API: "pigo-decision",
+				BaseURL: srv.URL + "/v1", Cost: &models.Cost{Input: 1}, Input: []string{"text"},
+			},
+		},
+	})
+	auth.RegisterProvider(auth.Provider{
+		ID:     provider,
+		APIKey: &auth.APIKeyHandler{Name: provider},
+	})
+	t.Cleanup(func() {
+		models.UnregisterProvider(provider)
+		auth.UnregisterProvider(provider)
+		auth.ClearProcessAPIKey(provider)
+	})
+	auth.SetProcessAPIKey(provider, "secret")
+
+	dir := t.TempDir()
+	e := &Engine{Opts: Options{AgentDir: dir, Session: session.New(dir, dir)}}
+	gotRes := e.HandleHostCall(nil, "model.classify", map[string]any{
+		"provider": provider, "id": "jev",
+		"state":     map[string]any{"text": "ok"},
+		"questions": map[string]any{"approved": map[string]any{"type": "bool", "instructions": "approve?"}},
+	})
+	if gotRes["stopReason"] != "stop" {
+		t.Fatalf("result = %#v", gotRes)
+	}
+	opts, _ := got["options"].(map[string]any)
+	if opts["sessionId"] != e.sessionID() || e.sessionID() == "" {
+		t.Fatalf("sessionId = %#v want %q", got["options"], e.sessionID())
+	}
+}

@@ -21,6 +21,7 @@ type ClientConfig struct {
 	Headers    map[string]string
 	HTTPClient *http.Client
 	Transport  string
+	SessionID  string
 }
 
 // APIFactory builds a StreamFn from resolved client config.

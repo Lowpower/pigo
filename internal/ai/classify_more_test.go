@@ -172,3 +172,110 @@ func TestClassifyCloudflareDirectAndErrors(t *testing.T) {
 		t.Fatalf("%+v", failed)
 	}
 }
+
+func TestClassifyPigoDecisionPostsSessionAndPassesUsage(t *testing.T) {
+	var got map[string]any
+	var path, authz string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		authz = r.Header.Get("Authorization")
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Error(err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"answers": map[string]any{
+				"approved": map[string]any{"type": "bool", "probability": 0.91},
+				"category": map[string]any{
+					"type": "choice", "choice": "success", "confidence": 0.8,
+					"probabilities": map[string]any{"success": 0.9, "failure": 0.1},
+				},
+			},
+			"usage": map[string]any{
+				"input": 50, "output": 1, "cacheRead": 2, "cacheWrite": 0,
+				"reasoning": 1, "totalTokens": 53,
+				"cost": map[string]any{"input": 0.00001, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0.00001},
+			},
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	model := models.Model{
+		Provider: "radius", ID: "jev", Type: "classifier", API: "pigo-decision",
+		BaseURL: srv.URL + "/v1", Input: []string{"text", "image"},
+		Cost: &models.Cost{Input: 0.042},
+	}
+	res := Classify(t.Context(), model, ClassifyContext{
+		State: map[string]any{"ok": true},
+		Questions: map[string]any{
+			"approved": map[string]any{"type": "bool", "instructions": "Approved?"},
+			"category": map[string]any{
+				"type": "choice", "instructions": "Pick",
+				"criteria": map[string]any{"success": "ok", "failure": "no"},
+			},
+		},
+		Images: []ClassifyImage{{Data: "abc", MIME: "image/png"}},
+	}, ClientConfig{APIKey: "rk", SessionID: "sess-1"})
+	if res.StopReason != "stop" {
+		t.Fatalf("stop = %q err=%s", res.StopReason, res.ErrorMessage)
+	}
+	if path != "/v1/decision" || authz != "Bearer rk" {
+		t.Fatalf("path=%s auth=%s", path, authz)
+	}
+	if got["model"] != "jev" {
+		t.Fatalf("body = %#v", got)
+	}
+	opts, _ := got["options"].(map[string]any)
+	if opts["sessionId"] != "sess-1" {
+		t.Fatalf("options = %#v", got["options"])
+	}
+	ctxBody, _ := got["context"].(map[string]any)
+	images, _ := ctxBody["images"].([]any)
+	if len(images) != 1 {
+		t.Fatalf("images = %#v", ctxBody["images"])
+	}
+	answer, _ := res.Answers["approved"].(map[string]any)
+	if answer["type"] != "bool" || answer["probability"] != 0.91 {
+		t.Fatalf("answers = %#v", res.Answers)
+	}
+	if res.Usage == nil || res.Usage.Input != 50 || res.Usage.CacheRead != 2 || res.Usage.Reasoning != 1 || res.Usage.Cost.Total != 0.00001 {
+		t.Fatalf("usage = %+v", res.Usage)
+	}
+}
+
+func TestClassifyPigoDecisionKeepsUsageOnBadAnswersAndReadsErrorMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/decision" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"answers": map[string]any{},
+			"usage":   map[string]any{"input": 4, "output": 0, "totalTokens": 4},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	model := models.Model{
+		Provider: "radius", ID: "jev", Type: "classifier", API: "pigo-decision",
+		BaseURL: srv.URL + "/v1", Cost: &models.Cost{Input: 1},
+	}
+	res := Classify(t.Context(), model, ClassifyContext{
+		State:     map[string]any{"text": "x"},
+		Questions: map[string]any{"approved": map[string]any{"type": "bool", "instructions": "yes?"}},
+	}, ClientConfig{APIKey: "rk"})
+	if res.StopReason != "error" || res.Usage == nil || res.Usage.Input != 4 {
+		t.Fatalf("%+v", res)
+	}
+
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"quota exceeded"}}`))
+	}))
+	t.Cleanup(bad.Close)
+	model.BaseURL = bad.URL + "/v1"
+	failed := Classify(t.Context(), model, ClassifyContext{
+		State:     map[string]any{"text": "x"},
+		Questions: map[string]any{"approved": map[string]any{"type": "bool", "instructions": "yes?"}},
+	}, ClientConfig{APIKey: "rk"})
+	if failed.StopReason != "error" || !strings.Contains(failed.ErrorMessage, "quota exceeded") {
+		t.Fatalf("%+v", failed)
+	}
+}
