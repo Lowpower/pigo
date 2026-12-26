@@ -60,7 +60,7 @@ type classifyChoice struct {
 }
 
 // Classify calls a classifier model. api is openai-decisions, typesafe-system-one,
-// cloudflare-workers-ai-system-one, or llama-cpp-classify.
+// cloudflare-workers-ai-system-one, llama-cpp-classify, or pigo-decision.
 func Classify(ctx context.Context, model models.Model, req ClassifyContext, cfg ClientConfig) ClassifyResult {
 	out := ClassifyResult{
 		API:        model.API,
@@ -121,6 +121,13 @@ func Classify(ctx context.Context, model models.Model, req ClassifyContext, cfg 
 			return fail(err)
 		}
 		payload, err = decisionsPayload(model, req, questions)
+	case "pigo-decision":
+		label = "pigo decision"
+		endpoint, err = classifierEndpoint(base, "decision")
+		if err != nil {
+			return fail(err)
+		}
+		payload = pigoDecisionPayload(model, req, cfg.SessionID)
 	case "typesafe-system-one":
 		label = "system one"
 		if len(req.Images) > 0 {
@@ -158,12 +165,18 @@ func Classify(ctx context.Context, model models.Model, req ClassifyContext, cfg 
 			return fail(err)
 		}
 	}
-	if usage := parseClassifierUsage(body["usage"], model.Cost); usage != nil {
+	if model.API == "pigo-decision" {
+		if usage := parsePiUsage(body["usage"], model.Cost); usage != nil {
+			out.Usage = usage
+		}
+	} else if usage := parseClassifierUsage(body["usage"], model.Cost); usage != nil {
 		out.Usage = usage
 	}
 	switch model.API {
 	case "openai-decisions":
 		out.Answers, err = parseDecisionAnswers(body["answers"], questions)
+	case "pigo-decision":
+		out.Answers, err = parsePigoDecisionAnswers(body["answers"], questions)
 	default:
 		out.Answers, err = parseSystemOneAnswers(body["answers"], questions)
 	}
@@ -451,11 +464,7 @@ func postClassifier(ctx context.Context, label, endpoint string, payload any, cf
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		msg := strings.TrimSpace(string(respBody))
-		if msg == "" {
-			msg = resp.Status
-		}
-		return nil, fmt.Errorf("%s error (%d): %s", label, resp.StatusCode, msg)
+		return nil, fmt.Errorf("%s error (%d): %s", label, resp.StatusCode, providerErrorMessage(respBody, resp.Status))
 	}
 	var decoded map[string]any
 	if err := json.Unmarshal(respBody, &decoded); err != nil || decoded == nil {
@@ -660,4 +669,158 @@ func requiredNumber(v any, what string) (float64, error) {
 		return 0, fmt.Errorf("missing %s", what)
 	}
 	return n, nil
+}
+
+func pigoDecisionPayload(model models.Model, req ClassifyContext, sessionID string) map[string]any {
+	state := req.State
+	if state == nil {
+		state = map[string]any{}
+	}
+	contextBody := map[string]any{
+		"state":     state,
+		"questions": req.Questions,
+	}
+	if len(req.Images) > 0 {
+		images := make([]any, 0, len(req.Images))
+		for _, image := range req.Images {
+			images = append(images, map[string]any{
+				"type": "image", "data": image.Data, "mimeType": image.MIME,
+			})
+		}
+		contextBody["images"] = images
+	}
+	body := map[string]any{"model": model.ID, "context": contextBody}
+	if sessionID != "" {
+		body["options"] = map[string]any{"sessionId": sessionID}
+	}
+	return body
+}
+
+func parsePigoDecisionAnswers(value any, questions []classifyQuestion) (map[string]any, error) {
+	raw, ok := value.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("pigo decision returned an unexpected response")
+	}
+	out := map[string]any{}
+	for _, q := range questions {
+		obj, ok := raw[q.name].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("pigo decision did not return an answer for %s", q.name)
+		}
+		kind, _ := obj["type"].(string)
+		switch q.kind {
+		case "choice":
+			choice, _ := obj["choice"].(string)
+			if kind != "choice" || choice == "" {
+				return nil, fmt.Errorf("pigo decision did not return a choice answer for %s", q.name)
+			}
+			probs, ok := obj["probabilities"].(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("pigo decision returned invalid probabilities for %s", q.name)
+			}
+			confidence, err := requiredNumber(obj["confidence"], "confidence for "+q.name)
+			if err != nil {
+				return nil, err
+			}
+			out[q.name] = map[string]any{"type": "choice", "choice": choice, "probabilities": probs, "confidence": confidence}
+		case "score":
+			if kind != "score" {
+				return nil, fmt.Errorf("pigo decision did not return a score answer for %s", q.name)
+			}
+			score, err := requiredNumber(obj["score"], "score for "+q.name)
+			if err != nil {
+				return nil, err
+			}
+			confidence, err := requiredNumber(obj["confidence"], "confidence for "+q.name)
+			if err != nil {
+				return nil, err
+			}
+			out[q.name] = map[string]any{"type": "score", "score": score, "confidence": confidence}
+		default:
+			if kind != "bool" {
+				return nil, fmt.Errorf("pigo decision did not return a bool answer for %s", q.name)
+			}
+			probability, err := requiredNumber(obj["probability"], "probability for "+q.name)
+			if err != nil {
+				return nil, err
+			}
+			out[q.name] = map[string]any{"type": "bool", "probability": probability}
+		}
+	}
+	return out, nil
+}
+
+// parsePiUsage reads the canonical usage object returned by pigo-decision and
+// pigo-image. A provider cost.total is kept; otherwise the catalog rate is applied.
+func parsePiUsage(value any, cost *models.Cost) *Usage {
+	raw, ok := value.(map[string]any)
+	if !ok {
+		return nil
+	}
+	_, inOK := raw["input"]
+	_, outOK := raw["output"]
+	costMap, _ := raw["cost"].(map[string]any)
+	_, hasTotal := costMap["total"]
+	if !inOK && !outOK && !hasTotal {
+		return nil
+	}
+	usage := &Usage{
+		Input:      tokenCount(raw["input"]),
+		Output:     tokenCount(raw["output"]),
+		CacheRead:  tokenCount(raw["cacheRead"]),
+		CacheWrite: tokenCount(raw["cacheWrite"]),
+	}
+	if _, ok := raw["reasoning"]; ok {
+		usage.Reasoning = tokenCount(raw["reasoning"])
+	}
+	if _, ok := raw["totalTokens"]; ok {
+		usage.TotalTokens = tokenCount(raw["totalTokens"])
+	} else {
+		usage.TotalTokens = usage.Input + usage.Output + usage.CacheRead + usage.CacheWrite
+	}
+	if hasTotal {
+		usage.Cost = UsageCost{
+			Input:      floatField(costMap["input"]),
+			Output:     floatField(costMap["output"]),
+			CacheRead:  floatField(costMap["cacheRead"]),
+			CacheWrite: floatField(costMap["cacheWrite"]),
+			Total:      floatField(costMap["total"]),
+		}
+		return usage
+	}
+	calculateCost(cost, usage)
+	return usage
+}
+
+func floatField(v any) float64 {
+	switch n := v.(type) {
+	case float64:
+		if n < 0 {
+			return 0
+		}
+		return n
+	case int:
+		if n < 0 {
+			return 0
+		}
+		return float64(n)
+	default:
+		return 0
+	}
+}
+
+func providerErrorMessage(raw []byte, status string) string {
+	var envelope struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &envelope) == nil && strings.TrimSpace(envelope.Error.Message) != "" {
+		return strings.TrimSpace(envelope.Error.Message)
+	}
+	msg := strings.TrimSpace(string(raw))
+	if msg == "" {
+		return status
+	}
+	return msg
 }
