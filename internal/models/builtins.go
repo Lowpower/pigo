@@ -72,11 +72,11 @@ const (
 // openrouter credentials and stay out of the chat catalog. Cost is dollars per
 // million tokens; the response's own cost wins when OpenRouter reports one.
 func appendBuiltinImageModels() {
-	appendProviderModels("openrouter", Model{
-		Provider: DefaultImageProvider, ID: DefaultImageModelID, Name: "Gemini 2.5 Flash Image",
-		Type: "image", API: "openrouter-images", BaseURL: "https://openrouter.ai/api/v1",
-		Input: []string{"text", "image"}, Cost: &Cost{Input: 0.3, Output: 30},
-	})
+	list, err := loadOpenRouterImageModels()
+	if err != nil {
+		panic(err)
+	}
+	appendProviderModels("openrouter", list...)
 }
 
 func classifierModel(provider, id, name, api, base string, window int, cost *Cost) Model {
