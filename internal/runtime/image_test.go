@@ -90,6 +90,39 @@ func TestHostGenerateImagesAcceptsMessagesAndDefaultModel(t *testing.T) {
 	}
 }
 
+func TestHostGenerateImagesPassesOptionsAndReferences(t *testing.T) {
+	var got map[string]any
+	dir := fakeImageEndpoint(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &got)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"images":[{"image_url":{"url":"data:image/png;base64,` + testPNG + `"}}]}}]}`))
+	})
+	e := &Engine{Opts: Options{AgentDir: dir}}
+	res := e.HandleHostCall(nil, "model.generateImages", map[string]any{
+		"context": map[string]any{
+			"prompt":      "edit this",
+			"aspectRatio": "4:3",
+			"size":        "1K",
+			"images": []any{
+				map[string]any{"type": "image", "data": "abc", "mimeType": "image/png"},
+			},
+		},
+	})
+	if res["stopReason"] != "stop" {
+		t.Fatalf("result = %#v", res)
+	}
+	cfg, _ := got["image_config"].(map[string]any)
+	if cfg["aspect_ratio"] != "4:3" || cfg["image_size"] != "1K" {
+		t.Fatalf("image_config = %#v body=%#v", got["image_config"], got)
+	}
+	msgs, _ := got["messages"].([]any)
+	msg, _ := msgs[0].(map[string]any)
+	content, _ := msg["content"].([]any)
+	if len(content) != 2 {
+		t.Fatalf("content = %#v", content)
+	}
+}
+
 func TestHostGenerateImagesErrors(t *testing.T) {
 	var gotAuth, gotModel string
 	dir := fakeImageEndpoint(t, pngHandler(&gotAuth, &gotModel))

@@ -56,6 +56,10 @@ func applyStoredOpenRouterUser(store CatalogStore) {
 	if err != nil || !ok {
 		return
 	}
+	if migrated, changed := migrateOpenRouterChatImageAPI(entry.Models); changed {
+		entry.Models = migrated
+		_ = store.Write(openRouterUserStoreID, entry)
+	}
 	setOpenRouterUserCatalog(entry.Models, true)
 }
 
