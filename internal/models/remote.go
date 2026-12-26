@@ -104,6 +104,12 @@ func RestoreOverlays(store CatalogStore) {
 		if err != nil || !ok {
 			continue
 		}
+		if id == "openrouter" {
+			if migrated, changed := migrateOpenRouterChatImageAPI(e.Models); changed {
+				e.Models = migrated
+				_ = store.Write(id, e)
+			}
+		}
 		SetRemoteOverlay(id, e.Models)
 	}
 }
@@ -226,6 +232,12 @@ func refreshAll(ctx context.Context, store CatalogStore, baseURL string, force, 
 // RefreshProvider fetches one provider catalog (ETag/304/404/501).
 func RefreshProvider(ctx context.Context, store CatalogStore, baseURL, providerID string, force bool) error {
 	stored, _, _ := store.Read(providerID)
+	if providerID == "openrouter" {
+		if migrated, changed := migrateOpenRouterChatImageAPI(stored.Models); changed {
+			stored.Models = migrated
+			_ = store.Write(providerID, stored)
+		}
+	}
 	if len(stored.Models) > 0 {
 		SetRemoteOverlay(providerID, stored.Models)
 	}

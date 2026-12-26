@@ -278,13 +278,18 @@ fail after the service reports usage. OpenAI Decisions is hidden from
 OAuth; `--api-key` still lists it.
 
 `model.generateImages` takes `provider` and `id` (or `model`) of an `image`
-model and a `prompt` (or `context` with `prompt` or `messages`). It resolves
-the provider credential the way chat does, so OpenRouter image models use the
-OpenRouter credential. It returns `stopReason` `stop` or `error`, `images`
-(`{type: "image", data, mimeType}` blocks), and `usage` when the service
-reported it. Usage is appended to the session as a `usage` entry with `kind`
-`generateImages`, including when the call fails after the service reports it.
-Omitting `provider` and `id` uses the default OpenRouter image model.
+model and a `prompt` (or `context` with `prompt`, `messages`, or `input`).
+`aspectRatio` and `size` may be set on the call or on `context`. Reference
+images come from `images`, or from image blocks in `messages` or `input`.
+It resolves the provider credential the way chat does, so OpenRouter image
+models use the OpenRouter credential. Chat image models use
+`openrouter-chat-images` (`POST /chat/completions`). Models served only on
+`POST /images` use `openrouter-images`. It returns `stopReason` `stop` or
+`error`, `images` (`{type: "image", data, mimeType}` blocks), and `usage`
+when the service reported it. Usage is appended to the session as a `usage`
+entry with `kind` `generateImages`, including when the call fails after the
+service reports it. Omitting `provider` and `id` uses the default OpenRouter
+image model.
 
 Render / complete: `registerMessageRenderer`, `registerEntryRenderer`,
 `registerMarkdownTransformer`, `registerToolRenderer`,
