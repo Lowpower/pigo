@@ -13,7 +13,14 @@ import (
 	"github.com/Lowpower/pigo/internal/models"
 )
 
-const defaultImagesBaseURL = "https://openrouter.ai/api/v1"
+const (
+	defaultImagesBaseURL = "https://openrouter.ai/api/v1"
+
+	// APIOpenRouterChatImages generates images through OpenRouter chat completions.
+	APIOpenRouterChatImages = "openrouter-chat-images"
+	// APIOpenRouterImages generates images through OpenRouter POST /images.
+	APIOpenRouterImages = "openrouter-images"
+)
 
 // ImagesResult is what an image model returned. Usage is nil when the response
 // reported none.
@@ -22,11 +29,27 @@ type ImagesResult struct {
 	Usage  *Usage
 }
 
+// ImagesRequest is one image generation call. Prompt is required. References
+// are optional source images. AspectRatio and Size are sent only when set.
+type ImagesRequest struct {
+	Prompt      string
+	References  []ImageContent
+	AspectRatio string
+	Size        string
+}
+
 // GenerateImages asks an image model for pictures. The caller resolves the
 // credential into cfg, the same way it does for a chat request.
 func GenerateImages(ctx context.Context, model models.Model, prompt string, cfg ClientConfig) (ImagesResult, error) {
-	prompt = strings.TrimSpace(prompt)
-	if prompt == "" {
+	return GenerateImagesRequest(ctx, model, ImagesRequest{Prompt: prompt}, cfg)
+}
+
+// GenerateImagesRequest asks an image model for pictures, including optional
+// reference images, aspect ratio, and size. The model API selects the endpoint.
+// An empty API keeps the chat-completions path.
+func GenerateImagesRequest(ctx context.Context, model models.Model, req ImagesRequest, cfg ClientConfig) (ImagesResult, error) {
+	req.Prompt = strings.TrimSpace(req.Prompt)
+	if req.Prompt == "" {
 		return ImagesResult{}, fmt.Errorf("image prompt is required")
 	}
 	base := cfg.BaseURL
@@ -36,26 +59,117 @@ func GenerateImages(ctx context.Context, model models.Model, prompt string, cfg 
 	if base == "" {
 		base = defaultImagesBaseURL
 	}
-	body, err := json.Marshal(map[string]any{
-		"model": model.ID,
-		"messages": []map[string]any{
-			{"role": "user", "content": []map[string]any{{"type": "text", "text": prompt}}},
-		},
-		"stream":     false,
-		"modalities": []string{"image"},
-		"usage":      map[string]any{"include": true},
-	})
+	url, body, err := imageRequestBody(model, req, base)
 	if err != nil {
 		return ImagesResult{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, chatCompletionsURL(base), bytes.NewReader(body))
+	raw, err := postImageJSON(ctx, url, body, cfg, model)
 	if err != nil {
 		return ImagesResult{}, err
+	}
+	if usesImagesEndpoint(model) {
+		return parseOpenRouterImagesEndpoint(raw, model.Cost)
+	}
+	return parseOpenRouterImages(raw, model.Cost)
+}
+
+func usesImagesEndpoint(model models.Model) bool {
+	return strings.EqualFold(strings.TrimSpace(model.API), APIOpenRouterImages)
+}
+
+func imageRequestBody(model models.Model, req ImagesRequest, base string) (string, []byte, error) {
+	if usesImagesEndpoint(model) {
+		payload := map[string]any{
+			"model":           model.ID,
+			"prompt":          req.Prompt,
+			"response_format": "b64_json",
+		}
+		if req.AspectRatio != "" {
+			payload["aspect_ratio"] = req.AspectRatio
+		}
+		if req.Size != "" {
+			payload["resolution"] = req.Size
+		}
+		if refs := imageReferenceParts(req.References); len(refs) > 0 {
+			payload["input_references"] = refs
+		}
+		body, err := json.Marshal(payload)
+		return imagesURL(base), body, err
+	}
+	content := []map[string]any{{"type": "text", "text": req.Prompt}}
+	content = append(content, imageReferenceParts(req.References)...)
+	modalities := []string{"image"}
+	if modelOutputsText(model) {
+		modalities = []string{"image", "text"}
+	}
+	payload := map[string]any{
+		"model":      model.ID,
+		"messages":   []map[string]any{{"role": "user", "content": content}},
+		"stream":     false,
+		"modalities": modalities,
+		"usage":      map[string]any{"include": true},
+	}
+	imageConfig := map[string]any{}
+	if req.AspectRatio != "" {
+		imageConfig["aspect_ratio"] = req.AspectRatio
+	}
+	if req.Size != "" {
+		imageConfig["image_size"] = req.Size
+	}
+	if len(imageConfig) > 0 {
+		payload["image_config"] = imageConfig
+	}
+	body, err := json.Marshal(payload)
+	return chatCompletionsURL(base), body, err
+}
+
+func modelOutputsText(model models.Model) bool {
+	for _, out := range model.Output {
+		if strings.EqualFold(strings.TrimSpace(out), "text") {
+			return true
+		}
+	}
+	return false
+}
+
+func imageReferenceParts(refs []ImageContent) []map[string]any {
+	var out []map[string]any
+	for _, ref := range refs {
+		data := strings.TrimSpace(ref.Data)
+		if data == "" {
+			continue
+		}
+		mime := strings.TrimSpace(ref.MimeType)
+		if mime == "" {
+			mime = "image/png"
+		}
+		out = append(out, map[string]any{
+			"type":      "image_url",
+			"image_url": map[string]any{"url": "data:" + mime + ";base64," + data},
+		})
+	}
+	return out
+}
+
+// imagesURL joins a provider base URL with /images.
+func imagesURL(base string) string {
+	base = strings.TrimRight(base, "/")
+	if strings.HasSuffix(base, "/v1") || strings.HasSuffix(base, "/v4") ||
+		strings.HasSuffix(base, "/compat") || strings.HasSuffix(base, "/openai") {
+		return base + "/images"
+	}
+	return base + "/v1/images"
+}
+
+func postImageJSON(ctx context.Context, url string, body []byte, cfg ClientConfig, model models.Model) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
 	}
 	req.Header.Set("content-type", "application/json")
 	headers, err := imageHeaders(cfg, model)
 	if err != nil {
-		return ImagesResult{}, err
+		return nil, err
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
@@ -69,17 +183,17 @@ func GenerateImages(ctx context.Context, model models.Model, prompt string, cfg 
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return ImagesResult{}, err
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return ImagesResult{}, err
+		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ImagesResult{}, fmt.Errorf("openrouter images: %s: %s", resp.Status, bytes.TrimSpace(raw))
+		return nil, fmt.Errorf("openrouter images: %s: %s", resp.Status, bytes.TrimSpace(raw))
 	}
-	return parseOpenRouterImages(raw, model.Cost)
+	return raw, nil
 }
 
 // imageHeaders layers credential headers, models.json provider headers, and the
@@ -90,9 +204,13 @@ func imageHeaders(cfg ClientConfig, model models.Model) (map[string]string, erro
 
 func parseOpenRouterImages(raw []byte, cost *models.Cost) (ImagesResult, error) {
 	var payload struct {
+		Error   any            `json:"error"`
 		Usage   map[string]any `json:"usage"`
 		Choices []struct {
-			Message struct {
+			FinishReason       string `json:"finish_reason"`
+			NativeFinishReason string `json:"native_finish_reason"`
+			Error              any    `json:"error"`
+			Message            struct {
 				Images []struct {
 					ImageURL any `json:"image_url"`
 				} `json:"images"`
@@ -101,6 +219,27 @@ func parseOpenRouterImages(raw []byte, cost *models.Cost) (ImagesResult, error) 
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return ImagesResult{}, err
+	}
+	usage := parseImageUsage(payload.Usage, cost)
+	if len(payload.Choices) == 0 {
+		if msg := openRouterErrorMessage(payload.Error); msg != "" {
+			return ImagesResult{Usage: usage}, fmt.Errorf("openrouter images: %s", msg)
+		}
+		return ImagesResult{Usage: usage}, fmt.Errorf("openrouter images: no choices")
+	}
+	choice := payload.Choices[0]
+	if msg := openRouterErrorMessage(choice.Error); msg != "" {
+		return ImagesResult{Usage: usage}, fmt.Errorf("openrouter images: %s", msg)
+	}
+	if msg := openRouterErrorMessage(payload.Error); msg != "" {
+		return ImagesResult{Usage: usage}, fmt.Errorf("openrouter images: %s", msg)
+	}
+	if choice.FinishReason != "" && choice.FinishReason != "stop" && choice.FinishReason != "end" {
+		msg := "finish_reason: " + choice.FinishReason
+		if choice.NativeFinishReason != "" && choice.NativeFinishReason != choice.FinishReason {
+			msg += " (native_finish_reason: " + choice.NativeFinishReason + ")"
+		}
+		return ImagesResult{Usage: usage}, fmt.Errorf("openrouter images: %s", msg)
 	}
 	var out []ImageContent
 	for _, ch := range payload.Choices {
@@ -113,11 +252,71 @@ func parseOpenRouterImages(raw []byte, cost *models.Cost) (ImagesResult, error) 
 			out = append(out, ImageContent{Type: "image", MimeType: mime, Data: data})
 		}
 	}
-	usage := parseImageUsage(payload.Usage, cost)
 	if len(out) == 0 {
 		return ImagesResult{Usage: usage}, fmt.Errorf("openrouter images: no image in response")
 	}
 	return ImagesResult{Images: out, Usage: usage}, nil
+}
+
+func parseOpenRouterImagesEndpoint(raw []byte, cost *models.Cost) (ImagesResult, error) {
+	var payload struct {
+		Error any            `json:"error"`
+		Usage map[string]any `json:"usage"`
+		Data  []struct {
+			B64JSON   string `json:"b64_json"`
+			MediaType string `json:"media_type"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return ImagesResult{}, err
+	}
+	usage := parseImageUsage(payload.Usage, cost)
+	if msg := openRouterErrorMessage(payload.Error); msg != "" {
+		return ImagesResult{Usage: usage}, fmt.Errorf("openrouter images: %s", msg)
+	}
+	if len(payload.Data) == 0 {
+		return ImagesResult{Usage: usage}, fmt.Errorf("openrouter images: no image in response")
+	}
+	var out []ImageContent
+	for _, item := range payload.Data {
+		b64 := strings.TrimSpace(item.B64JSON)
+		if b64 == "" {
+			continue
+		}
+		if mime, data, ok := splitDataURL(b64); ok {
+			out = append(out, ImageContent{Type: "image", MimeType: mime, Data: data})
+			continue
+		}
+		mime := strings.TrimSpace(item.MediaType)
+		if mime == "" {
+			return ImagesResult{Usage: usage}, fmt.Errorf("openrouter images: image missing media type")
+		}
+		out = append(out, ImageContent{Type: "image", MimeType: mime, Data: b64})
+	}
+	if len(out) == 0 {
+		return ImagesResult{Usage: usage}, fmt.Errorf("openrouter images: no image in response")
+	}
+	return ImagesResult{Images: out, Usage: usage}, nil
+}
+
+func openRouterErrorMessage(v any) string {
+	switch t := v.(type) {
+	case string:
+		return strings.TrimSpace(t)
+	case map[string]any:
+		if msg, _ := t["message"].(string); strings.TrimSpace(msg) != "" {
+			return strings.TrimSpace(msg)
+		}
+		switch code := t["code"].(type) {
+		case string:
+			if strings.TrimSpace(code) != "" {
+				return "Provider error (" + strings.TrimSpace(code) + ")"
+			}
+		case float64:
+			return fmt.Sprintf("Provider error (%v)", code)
+		}
+	}
+	return ""
 }
 
 // parseImageUsage reads OpenRouter usage. A cost the response reports replaces

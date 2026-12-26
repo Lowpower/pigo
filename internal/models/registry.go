@@ -516,6 +516,9 @@ func mergeOverlay(providerID string, base, extra []Model) []Model {
 			if len(m.Input) > 0 {
 				out[i].Input = m.Input
 			}
+			if len(m.Output) > 0 {
+				out[i].Output = m.Output
+			}
 			if len(m.ThinkingLevelMap) > 0 {
 				out[i].ThinkingLevelMap = m.ThinkingLevelMap
 			}
