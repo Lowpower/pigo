@@ -84,7 +84,23 @@ models.dev effort map for matching OpenRouter models and sets
 `compat.thinkingFormat` to `openrouter`. Mandatory reasoning sets `off` to
 null so a request does not send `reasoning.effort: "none"`. Refresh it with
 `go run ./internal/models/cataloggen -openrouter-reasoning`. `cataloggen`
-without that flag refreshes both snapshots.
+without that flag refreshes the chat, reasoning, and image snapshots.
+
+OpenRouter image models are a third snapshot,
+`internal/models/openrouter_images.json`, taken from
+`https://openrouter.ai/api/v1/models?output_modalities=image`. A model whose
+endpoints include `/api/v1/images` and not `/api/v1/chat/completions` uses
+`openrouter-images` (`POST /images`). Every other image model uses
+`openrouter-chat-images` (`POST /chat/completions`). `:batch` ids are left
+out. Refresh it with
+`go run ./internal/models/cataloggen -openrouter-images`.
+
+`openrouter-images` used to mean the chat-completions image API. A
+`models.json` image model that still has `"api": "openrouter-images"` for a
+chat-completions model must be changed by hand to
+`"api": "openrouter-chat-images"`. pigo does not rewrite `models.json`. A
+saved `models-store.json` list that still has `openrouter-images` and no
+`openrouter-chat-images` is migrated on load.
 
 `llama.cpp` and `radius` are not in the snapshot. `ant-ling`, `kimi-coding`,
 `qwen-token-plan-individual`, and `openai-codex` keep a single local placeholder.
