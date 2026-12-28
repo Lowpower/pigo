@@ -7,8 +7,12 @@ func TestBuiltinImageModelsStayOutOfChat(t *testing.T) {
 	if !ok {
 		t.Fatal("default image model missing")
 	}
-	if m.ModelType() != "image" || m.Cost == nil {
+	if m.ModelType() != "image" || m.Cost == nil || m.API != APIOpenRouterChatImages {
 		t.Fatalf("model = %+v", m)
+	}
+	flux, ok := ModelOfType("image", "openrouter", "black-forest-labs/flux.2-pro")
+	if !ok || flux.API != APIOpenRouterImages {
+		t.Fatalf("flux image model = %+v ok=%v", flux, ok)
 	}
 	if chat, ok := Lookup(DefaultImageProvider, DefaultImageModelID); ok && chat.ModelType() != "chat" {
 		t.Fatalf("chat lookup returned a %s row", chat.ModelType())

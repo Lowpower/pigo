@@ -31,7 +31,7 @@ const ToolDescription = "Run one JavaScript script (top-level await and return).
 	"exit() ends the script successfully. " +
 	"models.getModelsOfType(type, provider), models.getAvailableOfType(type, provider), and models.getModelOfType(type, provider, id) read the catalog. " +
 	"models.classify(model, context) returns stopReason \"stop\" or \"error\" and does not throw when the provider fails. " +
-	"await models.generateImages({provider, id}, {prompt}) resolves with { stopReason, images, errorMessage? }; pass an images block to image() to show it. " +
+	"await models.generateImages({provider, id}, {prompt}) resolves with { stopReason, images, errorMessage? }; context may also set input, images, aspectRatio, and size. Pass an images block to image() to show it. " +
 	"A tool that declares an output schema resolves with its value on failure too."
 
 // Env is the session data one script runs against.
