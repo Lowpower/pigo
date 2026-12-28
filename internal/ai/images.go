@@ -29,6 +29,9 @@ func GenerateImages(ctx context.Context, model models.Model, prompt string, cfg 
 	if prompt == "" {
 		return ImagesResult{}, fmt.Errorf("image prompt is required")
 	}
+	if model.API == "pigo-image" {
+		return generatePigoImages(ctx, model, prompt, cfg)
+	}
 	base := cfg.BaseURL
 	if base == "" {
 		base = model.BaseURL
@@ -155,6 +158,97 @@ func imageURLString(v any) string {
 	default:
 		return ""
 	}
+}
+
+func generatePigoImages(ctx context.Context, model models.Model, prompt string, cfg ClientConfig) (ImagesResult, error) {
+	if cfg.APIKey == "" && !hasAuthHeader(cfg.Headers) {
+		return ImagesResult{}, fmt.Errorf("no API key for %s", model.Provider)
+	}
+	base := cfg.BaseURL
+	if base == "" {
+		base = model.BaseURL
+	}
+	if base == "" {
+		return ImagesResult{}, fmt.Errorf("pigo-image requires a base URL")
+	}
+	endpoint, err := classifierEndpoint(base, "image")
+	if err != nil {
+		return ImagesResult{}, err
+	}
+	payload := map[string]any{
+		"model": model.ID,
+		"context": map[string]any{
+			"input": []map[string]any{{"type": "text", "text": prompt}},
+		},
+	}
+	if cfg.SessionID != "" {
+		payload["options"] = map[string]any{"sessionId": cfg.SessionID}
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return ImagesResult{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return ImagesResult{}, err
+	}
+	req.Header.Set("content-type", "application/json")
+	req.Header.Set("accept", "application/json")
+	headers, err := imageHeaders(cfg, model)
+	if err != nil {
+		return ImagesResult{}, err
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	if cfg.APIKey != "" && !hasAuthHeader(headers) {
+		req.Header.Set("authorization", "Bearer "+cfg.APIKey)
+	}
+	client := cfg.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 2 * time.Minute}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return ImagesResult{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return ImagesResult{}, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return ImagesResult{}, fmt.Errorf("pigo images: %d: %s", resp.StatusCode, providerErrorMessage(raw, resp.Status))
+	}
+	return parsePigoImages(raw, model.Cost)
+}
+
+func parsePigoImages(raw []byte, cost *models.Cost) (ImagesResult, error) {
+	var payload struct {
+		Output []map[string]any `json:"output"`
+		Usage  any              `json:"usage"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return ImagesResult{}, err
+	}
+	usage := parsePiUsage(payload.Usage, cost)
+	var out []ImageContent
+	for _, item := range payload.Output {
+		kind, _ := item["type"].(string)
+		if kind != "image" {
+			continue
+		}
+		data, _ := item["data"].(string)
+		mime, _ := item["mimeType"].(string)
+		if data == "" || mime == "" {
+			return ImagesResult{Usage: usage}, fmt.Errorf("pigo images: invalid image block")
+		}
+		out = append(out, ImageContent{Type: "image", Data: data, MimeType: mime})
+	}
+	if len(out) == 0 {
+		return ImagesResult{Usage: usage}, fmt.Errorf("pigo images: no image in response")
+	}
+	return ImagesResult{Images: out, Usage: usage}, nil
 }
 
 func splitDataURL(url string) (mime, data string, ok bool) {

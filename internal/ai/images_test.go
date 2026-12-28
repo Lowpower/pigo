@@ -165,3 +165,74 @@ func TestGenerateImagesAppliesModelsJSONHeaders(t *testing.T) {
 		t.Fatalf("authorization = %q", got.Get("Authorization"))
 	}
 }
+
+func TestGeneratePigoImagesPostsSessionAndPassesUsage(t *testing.T) {
+	var got map[string]any
+	var path, authz string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		authz = r.Header.Get("authorization")
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &got)
+		_, _ = w.Write([]byte(`{"output":[{"type":"text","text":"ok"},{"type":"image","data":"` + testPNG + `","mimeType":"image/png"}],` +
+			`"usage":{"input":12,"output":1290,"cacheRead":0,"cacheWrite":0,"reasoning":3,"totalTokens":1302,` +
+			`"cost":{"input":0.000004,"output":0.003225,"cacheRead":0,"cacheWrite":0,"total":0.003229}}}`))
+	}))
+	defer srv.Close()
+
+	model := models.Model{
+		Provider: "radius", ID: "nano", Type: "image", API: "pigo-image",
+		BaseURL: srv.URL + "/v1", Cost: &models.Cost{Input: 1.5, Output: 7.5},
+	}
+	gotRes, err := GenerateImages(context.Background(), model, " a fox ", ClientConfig{APIKey: "rk", SessionID: "sess-9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/v1/image" || authz != "Bearer rk" {
+		t.Fatalf("path=%s auth=%s", path, authz)
+	}
+	if got["model"] != "nano" {
+		t.Fatalf("body = %#v", got)
+	}
+	opts, _ := got["options"].(map[string]any)
+	if opts["sessionId"] != "sess-9" {
+		t.Fatalf("options = %#v", got["options"])
+	}
+	ctxBody, _ := got["context"].(map[string]any)
+	input, _ := ctxBody["input"].([]any)
+	if len(input) != 1 {
+		t.Fatalf("input = %#v", ctxBody["input"])
+	}
+	if len(gotRes.Images) != 1 || gotRes.Images[0].Data != testPNG {
+		t.Fatalf("%+v", gotRes.Images)
+	}
+	if gotRes.Usage == nil || gotRes.Usage.Input != 12 || gotRes.Usage.Reasoning != 3 || gotRes.Usage.Cost.Total != 0.003229 {
+		t.Fatalf("usage = %+v", gotRes.Usage)
+	}
+}
+
+func TestGeneratePigoImagesKeepsUsageWhenNoImageAndReadsErrorMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"output":[{"type":"text","text":"nope"}],"usage":{"input":5,"output":1,"totalTokens":6}}`))
+	}))
+	defer srv.Close()
+	model := models.Model{Provider: "radius", ID: "nano", Type: "image", API: "pigo-image", BaseURL: srv.URL + "/v1"}
+	got, err := GenerateImages(context.Background(), model, "x", ClientConfig{APIKey: "k"})
+	if err == nil {
+		t.Fatal("expected no-image error")
+	}
+	if got.Usage == nil || got.Usage.Input != 5 {
+		t.Fatalf("usage = %+v", got.Usage)
+	}
+
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusPaymentRequired)
+		_, _ = w.Write([]byte(`{"error":{"message":"no credit"}}`))
+	}))
+	defer bad.Close()
+	model.BaseURL = bad.URL + "/v1"
+	_, err = GenerateImages(context.Background(), model, "x", ClientConfig{APIKey: "k"})
+	if err == nil || !strings.Contains(err.Error(), "no credit") {
+		t.Fatalf("err = %v", err)
+	}
+}

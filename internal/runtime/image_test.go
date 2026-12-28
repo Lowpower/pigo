@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Lowpower/pigo/internal/auth"
 	"github.com/Lowpower/pigo/internal/models"
 	"github.com/Lowpower/pigo/internal/session"
 )
@@ -191,5 +192,52 @@ func TestExtensionRegistrationKeepsBuiltinImageModels(t *testing.T) {
 	models.RegisterProvider(typed)
 	if _, ok := models.ModelOfType("image", "openrouter", "ext-pic"); !ok {
 		t.Fatal("typed extension model missing")
+	}
+}
+
+func TestHostGeneratePigoImagesSendsSessionID(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/image" {
+			http.NotFound(w, r)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &got)
+		_, _ = w.Write([]byte(`{"output":[{"type":"image","data":"` + testPNG + `","mimeType":"image/png"}],` +
+			`"usage":{"input":3,"output":4,"totalTokens":7}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	const provider = "radius-img-host"
+	models.RegisterProvider(models.ProviderSpec{
+		ID: provider, DefaultAPI: "pigo-messages",
+		Models: []models.Model{{
+			Provider: provider, ID: "nano", Type: "image", API: "pigo-image",
+			BaseURL: srv.URL + "/v1", Cost: &models.Cost{Input: 1, Output: 2},
+		}},
+	})
+	auth.RegisterProvider(auth.Provider{
+		ID:     provider,
+		APIKey: &auth.APIKeyHandler{Name: provider},
+	})
+	t.Cleanup(func() {
+		models.UnregisterProvider(provider)
+		auth.UnregisterProvider(provider)
+		auth.ClearProcessAPIKey(provider)
+	})
+	auth.SetProcessAPIKey(provider, "secret")
+
+	dir := t.TempDir()
+	e := &Engine{Opts: Options{AgentDir: dir, Session: session.New(dir, dir)}}
+	res := e.HandleHostCall(nil, "model.generateImages", map[string]any{
+		"provider": provider, "id": "nano", "prompt": "a cube",
+	})
+	if res["stopReason"] != "stop" {
+		t.Fatalf("result = %#v", res)
+	}
+	opts, _ := got["options"].(map[string]any)
+	if opts["sessionId"] != e.sessionID() || e.sessionID() == "" {
+		t.Fatalf("sessionId = %#v want %q", got["options"], e.sessionID())
 	}
 }

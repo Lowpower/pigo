@@ -112,6 +112,7 @@ func (e *Engine) classifyCall(ctx context.Context, args map[string]any, record b
 		})
 	}
 	cfg = withProviderHeaders(cfg, provider)
+	cfg.SessionID = e.sessionID()
 	var images []ai.ClassifyImage
 	if raw, ok := args["images"].([]any); ok {
 		for _, item := range raw {

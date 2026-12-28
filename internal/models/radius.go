@@ -25,8 +25,10 @@ func RadiusGateway() string {
 }
 
 type radiusGatewayConfig struct {
-	BaseURL string               `json:"baseUrl"`
-	Models  []radiusGatewayModel `json:"models"`
+	BaseURL  string                         `json:"baseUrl"`
+	Models   []radiusGatewayModel           `json:"models"`
+	Decision []radiusGatewayClassifierModel `json:"decision"`
+	Images   []radiusGatewayImageModel      `json:"images"`
 }
 
 type radiusGatewayModel struct {
@@ -38,6 +40,22 @@ type radiusGatewayModel struct {
 	Cost             *Cost              `json:"cost"`
 	ContextWindow    int                `json:"contextWindow"`
 	MaxTokens        int                `json:"maxTokens"`
+}
+
+type radiusGatewayClassifierModel struct {
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Input         []string `json:"input"`
+	Cost          *Cost    `json:"cost"`
+	ContextWindow int      `json:"contextWindow"`
+}
+
+type radiusGatewayImageModel struct {
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Input  []string `json:"input"`
+	Output []string `json:"output"`
+	Cost   *Cost    `json:"cost"`
 }
 
 func refreshRadius(store CatalogStore) error {
@@ -90,7 +108,7 @@ func refreshRadiusProvider(ctx context.Context, store CatalogStore, providerID, 
 
 func modelsFromRadiusConfig(providerID string, cfg radiusGatewayConfig) []Model {
 	base := strings.TrimRight(cfg.BaseURL, "/")
-	out := make([]Model, 0, len(cfg.Models))
+	out := make([]Model, 0, len(cfg.Models)+len(cfg.Decision)+len(cfg.Images))
 	for _, m := range cfg.Models {
 		if m.ID == "" {
 			continue
@@ -109,7 +127,57 @@ func modelsFromRadiusConfig(providerID string, cfg radiusGatewayConfig) []Model 
 			ThinkingLevelMap: m.ThinkingLevelMap,
 		})
 	}
+	for _, m := range cfg.Decision {
+		if m.ID == "" {
+			continue
+		}
+		out = append(out, Model{
+			Provider:      providerID,
+			ID:            m.ID,
+			Name:          m.Name,
+			Type:          "classifier",
+			API:           "pigo-decision",
+			BaseURL:       base,
+			Cost:          m.Cost,
+			ContextWindow: m.ContextWindow,
+			Input:         sanitizeRadiusModalities(m.Input),
+		})
+	}
+	for _, m := range cfg.Images {
+		if m.ID == "" || !radiusOutputHasImage(m.Output) {
+			continue
+		}
+		out = append(out, Model{
+			Provider: providerID,
+			ID:       m.ID,
+			Name:     m.Name,
+			Type:     "image",
+			API:      "pigo-image",
+			BaseURL:  base,
+			Cost:     m.Cost,
+			Input:    sanitizeRadiusModalities(m.Input),
+		})
+	}
 	return out
+}
+
+func sanitizeRadiusModalities(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value == "text" || value == "image" {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func radiusOutputHasImage(values []string) bool {
+	for _, value := range values {
+		if value == "image" {
+			return true
+		}
+	}
+	return false
 }
 
 // seedPublicRadius writes the built-in public list when models-store has no

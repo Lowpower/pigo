@@ -23,7 +23,9 @@ func (e *Engine) GenerateImages(ctx context.Context, provider, id, prompt string
 	if err != nil {
 		return ai.ImagesResult{}, model, err
 	}
-	res, err := ai.GenerateImages(ctx, model, prompt, withProviderHeaders(cfg, provider))
+	cfg = withProviderHeaders(cfg, provider)
+	cfg.SessionID = e.sessionID()
+	res, err := ai.GenerateImages(ctx, model, prompt, cfg)
 	if e.Opts.Session != nil && res.Usage != nil {
 		_, _ = e.Opts.Session.AppendUsage("generateImages", model.Provider, model.ID, *res.Usage, "")
 	}
