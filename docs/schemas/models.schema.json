@@ -341,6 +341,13 @@
                     "type": "string"
                   }
                 },
+                "output": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Image model output modalities, such as image and text."
+                },
                 "thinkingLevelMap": {
                   "type": "object",
                   "additionalProperties": {

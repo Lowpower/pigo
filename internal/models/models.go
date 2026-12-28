@@ -50,12 +50,15 @@ type Model struct {
 	// Headers are models.json request headers sent for every provider.
 	// A listed model replaces this map. Provider headers stay on UserJSONProvider
 	// and are applied on the request, so an omitted name keeps the provider value.
-	Headers          map[string]string  `json:"headers,omitempty"`
-	Cost             *Cost              `json:"cost,omitempty"`
-	MaxTokens        int                `json:"maxTokens,omitempty"`
-	ContextWindow    int                `json:"contextWindow,omitempty"`
-	Reasoning        *bool              `json:"reasoning,omitempty"`
-	Input            []string           `json:"input,omitempty"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	Cost          *Cost             `json:"cost,omitempty"`
+	MaxTokens     int               `json:"maxTokens,omitempty"`
+	ContextWindow int               `json:"contextWindow,omitempty"`
+	Reasoning     *bool             `json:"reasoning,omitempty"`
+	Input         []string          `json:"input,omitempty"`
+	// Output is the image model's output modalities, such as image and text.
+	// Chat image requests ask for text as well when this list includes it.
+	Output           []string           `json:"output,omitempty"`
 	ThinkingLevelMap map[string]*string `json:"thinkingLevelMap,omitempty"`
 	Compat           *Compat            `json:"compat,omitempty"`
 	PromptCache      *PromptCache       `json:"promptCache,omitempty"`
