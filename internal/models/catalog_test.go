@@ -39,7 +39,7 @@ func TestEmbeddedCatalogPromptCostTiers(t *testing.T) {
 	}
 
 	gateway, ok := Lookup("vercel-ai-gateway", "openai/gpt-5.4")
-	if !ok || gateway.Cost == nil || len(gateway.Cost.Tiers) != 1 || gateway.Cost.Tiers[0].InputTokensAbove != 271999 {
+	if !ok || gateway.Cost == nil || len(gateway.Cost.Tiers) != 1 || gateway.Cost.Tiers[0].InputTokensAbove != 272000 {
 		t.Fatalf("vercel gpt-5.4 tier = %+v ok=%v", gateway.Cost, ok)
 	}
 }
@@ -97,7 +97,7 @@ func TestEmbeddedCatalogDefaults(t *testing.T) {
 }
 
 func TestGatewayMirrorsWorkersAIDefault(t *testing.T) {
-	const id = "workers-ai/@cf/moonshotai/kimi-k2.6"
+	const id = "workers-ai/@cf/zai-org/glm-5.3"
 	m, ok := Lookup("cloudflare-ai-gateway", id)
 	if !ok || m.API != "openai-completions" || m.ContextWindow <= 0 || m.MaxTokens <= 0 {
 		t.Fatalf("gateway default = %+v ok=%v", m, ok)
@@ -106,8 +106,8 @@ func TestGatewayMirrorsWorkersAIDefault(t *testing.T) {
 	if spec.DefaultID != id || spec.DefaultAPI != "anthropic-messages" {
 		t.Fatalf("gateway spec = %+v", spec)
 	}
-	worker, ok := Lookup("cloudflare-workers-ai", "@cf/moonshotai/kimi-k2.6")
-	if !ok || worker.Provider != "cloudflare-workers-ai" || worker.ID != "@cf/moonshotai/kimi-k2.6" {
+	worker, ok := Lookup("cloudflare-workers-ai", "@cf/zai-org/glm-5.3")
+	if !ok || worker.Provider != "cloudflare-workers-ai" || worker.ID != "@cf/zai-org/glm-5.3" {
 		t.Fatalf("workers model = %+v ok=%v", worker, ok)
 	}
 }

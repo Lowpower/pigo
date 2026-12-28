@@ -961,14 +961,14 @@ func TestNewScopedModelBeatsSavedDefault(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "sk-a")
 	t.Setenv("OPENAI_API_KEY", "sk-o")
 	e := newQuietEngine(t, Options{
-		Models: []string{"anthropic/claude-sonnet-4-5", "openai/gpt-4o"},
+		Models: []string{"anthropic/claude-sonnet-4-6", "openai/gpt-4o"},
 		Config: config.Config{
 			Provider: "openai", Model: "gpt-4o",
 			DefaultProvider: "openai", DefaultModel: "gpt-4o",
 			Thinking: "medium",
 		},
 	})
-	if e.Provider != "anthropic" || e.Opts.Config.ResolvedModel() != "claude-sonnet-4-5" {
+	if e.Provider != "anthropic" || e.Opts.Config.ResolvedModel() != "claude-sonnet-4-6" {
 		t.Fatalf("provider=%s model=%s", e.Provider, e.Opts.Config.ResolvedModel())
 	}
 	if e.Opts.Config.Thinking != "medium" {
@@ -985,13 +985,13 @@ func TestNewScopedThinkingLevel(t *testing.T) {
 	clearCompetingProviderEnv(t)
 	t.Setenv("ANTHROPIC_API_KEY", "sk-a")
 	e := newQuietEngine(t, Options{
-		Models: []string{"anthropic/claude-sonnet-4-5:high"},
+		Models: []string{"anthropic/claude-sonnet-4-6:high"},
 		Config: config.Config{
 			Provider: "anthropic", Model: "claude-opus-4-8",
 			Thinking: "medium",
 		},
 	})
-	if e.Provider != "anthropic" || e.Opts.Config.ResolvedModel() != "claude-sonnet-4-5" {
+	if e.Provider != "anthropic" || e.Opts.Config.ResolvedModel() != "claude-sonnet-4-6" {
 		t.Fatalf("provider=%s model=%s", e.Provider, e.Opts.Config.ResolvedModel())
 	}
 	if e.Opts.Config.Thinking != "high" {
@@ -1003,20 +1003,20 @@ func TestNewScopedUsesModelThinkingLevelThenDefault(t *testing.T) {
 	clearCompetingProviderEnv(t)
 	t.Setenv("ANTHROPIC_API_KEY", "sk-a")
 	e := newQuietEngine(t, Options{
-		Models: []string{"anthropic/claude-sonnet-4-5"},
+		Models: []string{"anthropic/claude-sonnet-4-6"},
 		Config: config.Config{
 			Provider:            "openai",
 			Model:               "gpt-4o",
 			Thinking:            "medium",
-			ModelThinkingLevels: map[string]string{"anthropic/claude-sonnet-4-5": "low"},
+			ModelThinkingLevels: map[string]string{"anthropic/claude-sonnet-4-6": "low"},
 		},
 	})
-	if e.Opts.Config.ResolvedModel() != "claude-sonnet-4-5" || e.Opts.Config.Thinking != "low" {
+	if e.Opts.Config.ResolvedModel() != "claude-sonnet-4-6" || e.Opts.Config.Thinking != "low" {
 		t.Fatalf("model=%s thinking=%s", e.Opts.Config.ResolvedModel(), e.Opts.Config.Thinking)
 	}
 
 	e2 := newQuietEngine(t, Options{
-		Models: []string{"anthropic/claude-sonnet-4-5"},
+		Models: []string{"anthropic/claude-sonnet-4-6"},
 		Config: config.Config{
 			Provider: "openai", Model: "gpt-4o",
 			Thinking: "xhigh",
@@ -1249,7 +1249,7 @@ func TestApplyModelDoesNotOverwriteSavedDefault(t *testing.T) {
 func TestNewResolvesScopedModels(t *testing.T) {
 	cfg := config.Config{
 		Provider: "anthropic", Model: "claude-sonnet-4",
-		EnabledModels: []string{"anthropic/claude-sonnet-4-5", "anthropic/claude-haiku-4-5"},
+		EnabledModels: []string{"anthropic/claude-sonnet-4-6", "anthropic/claude-haiku-4-5"},
 	}
 	dir := t.TempDir()
 	tests := []struct {
@@ -1257,7 +1257,7 @@ func TestNewResolvesScopedModels(t *testing.T) {
 		opts Options
 		want []string
 	}{
-		{"settings when CLI empty", Options{Config: cfg}, []string{"claude-sonnet-4-5", "claude-haiku-4-5"}},
+		{"settings when CLI empty", Options{Config: cfg}, []string{"claude-sonnet-4-6", "claude-haiku-4-5"}},
 		{"CLI models replace settings", Options{Config: cfg, Models: []string{"openai/gpt-4o"}}, []string{"gpt-4o"}},
 		{"user config wins over overlay", Options{Config: cfg, UserConfig: &config.Config{EnabledModels: []string{"openai/gpt-4o"}}}, []string{"gpt-4o"}},
 		{"nil user enabledModels is implicit all", Options{Config: cfg, UserConfig: &config.Config{}}, nil},

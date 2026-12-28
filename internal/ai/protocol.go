@@ -17,7 +17,8 @@ func reasoningEffort(opts Options) string {
 
 // resolvedThinking clamps the requested level onto the current model and
 // returns the provider effort string. off stays off when the map marks it
-// unsupported. An unknown model keeps the historical raw level.
+// unsupported, except the Claude gateway models that reject a disabled
+// thinking request. An unknown model keeps the historical raw level.
 func resolvedThinking(opts Options) (canonical, effort string) {
 	level := strings.ToLower(strings.TrimSpace(opts.Thinking))
 	m, ok := models.Lookup(opts.Provider, opts.Model)
@@ -26,6 +27,9 @@ func resolvedThinking(opts Options) (canonical, effort string) {
 			return level, ""
 		}
 		return level, level
+	}
+	if level == "off" && gatewayOffUsesLowest(opts.Provider, opts.Model) && offExplicitlyUnsupported(opts) {
+		level = models.ClampThinking("off", m)
 	}
 	canonical = m.RequestThinkingLevel(level)
 	if canonical == "" {
@@ -40,6 +44,24 @@ func resolvedThinking(opts Options) (canonical, effort string) {
 
 func thinkingOn(canonical string) bool {
 	return canonical != "" && canonical != "off"
+}
+
+// gatewayOffUsesLowest is the pi v1.10.0 set of Claude hosts that reject
+// thinking off. Selecting off on those models sends the lowest supported level.
+func gatewayOffUsesLowest(provider, model string) bool {
+	id := strings.ToLower(strings.TrimSpace(model))
+	switch provider {
+	case "github-copilot":
+		return id == "claude-sonnet-5.5" || id == "claude-sonnet-5-5"
+	case "cloudflare-ai-gateway":
+		return id == "anthropic/claude-opus-5-5" || id == "anthropic/claude-sonnet-5-5" ||
+			id == "anthropic/claude-opus-5.5" || id == "anthropic/claude-sonnet-5.5"
+	case "vercel-ai-gateway":
+		return id == "anthropic/claude-opus-5.5" || id == "anthropic/claude-sonnet-5.5" ||
+			id == "anthropic/claude-opus-5-5" || id == "anthropic/claude-sonnet-5-5"
+	default:
+		return false
+	}
 }
 
 func offExplicitlyUnsupported(opts Options) bool {

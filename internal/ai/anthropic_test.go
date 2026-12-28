@@ -430,7 +430,7 @@ func TestAnthropicStreamPricesCatalogCost(t *testing.T) {
 	client := &AnthropicClient{BaseURL: srv.URL, APIKey: "k", HTTPClient: srv.Client()}
 	stream, err := client.StreamFn()(context.Background(), Context{
 		Messages: []Message{{Role: RoleUser, Content: "hi"}},
-	}, Options{Provider: "anthropic", Model: "claude-sonnet-4-5"})
+	}, Options{Provider: "anthropic", Model: "claude-sonnet-4-6"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,6 +443,49 @@ func TestAnthropicStreamPricesCatalogCost(t *testing.T) {
 	}
 	if math.Abs(final.Usage.Cost.CacheWrite-4.65) > 1e-9 || math.Abs(final.Usage.Cost.Total-4.65) > 1e-9 {
 		t.Fatalf("cost=%+v, want cache write 4.65", final.Usage.Cost)
+	}
+}
+
+func TestAnthropicFable52FallbackBillsServedModel(t *testing.T) {
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		var req struct {
+			Model     string `json:"model"`
+			Fallbacks []struct {
+				Model string `json:"model"`
+			} `json:"fallbacks"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if req.Model != "claude-fable-5-2" {
+			t.Errorf("model = %q", req.Model)
+		}
+		if len(req.Fallbacks) != 1 || req.Fallbacks[0].Model != "claude-opus-5" {
+			t.Errorf("fallbacks = %+v", req.Fallbacks)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-opus-5\",\"usage\":{\"input_tokens\":1000000,\"output_tokens\":1000000}}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":1000000,\"output_tokens\":1000000}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n"))
+	}))
+	defer srv.Close()
+
+	client := &AnthropicClient{BaseURL: srv.URL, APIKey: "k", HTTPClient: srv.Client()}
+	stream, err := client.StreamFn()(context.Background(), Context{
+		Messages: []Message{{Role: RoleUser, Content: "hi"}},
+	}, Options{Provider: "anthropic", Model: "claude-fable-5-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, final := stream.Collect()
+	if final == nil {
+		t.Fatal("no final message")
+	}
+	if hits != 1 {
+		t.Fatalf("requests = %d, want 1", hits)
+	}
+	if math.Abs(final.Usage.Cost.Input-5) > 1e-9 || math.Abs(final.Usage.Cost.Output-25) > 1e-9 || math.Abs(final.Usage.Cost.Total-30) > 1e-9 {
+		t.Fatalf("cost=%+v, want opus 5 input 5 output 25 total 30", final.Usage.Cost)
 	}
 }
 

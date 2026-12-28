@@ -146,7 +146,7 @@ func TestBudgetTokensOverride(t *testing.T) {
 }
 
 func TestBuiltinCacheReadAndMaxTokens(t *testing.T) {
-	sonnet, ok := Lookup("anthropic", "claude-sonnet-4-5")
+	sonnet, ok := Lookup("anthropic", "claude-sonnet-4-6")
 	if !ok || sonnet.Cost == nil || sonnet.Cost.CacheRead <= 0 || sonnet.MaxTokens <= 0 || sonnet.ContextWindow <= 0 {
 		t.Fatalf("builtin sonnet = %+v ok=%v", sonnet, ok)
 	}
@@ -177,7 +177,7 @@ func TestOverlayMergesCostAndMaxTokens(t *testing.T) {
 }
 
 func TestAnthropicPromptCacheLifetime(t *testing.T) {
-	m, ok := Lookup("anthropic", "claude-sonnet-4-5")
+	m, ok := Lookup("anthropic", "claude-sonnet-4-6")
 	if !ok || m.PromptCache == nil || m.PromptCache.Short != 300 || m.PromptCache.Long != 3600 {
 		t.Fatalf("promptCache=%+v ok=%v", m.PromptCache, ok)
 	}

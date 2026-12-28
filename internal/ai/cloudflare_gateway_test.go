@@ -57,7 +57,7 @@ func TestStreamForCloudflareGatewaySwitchesPathByAPI(t *testing.T) {
 		t.Fatalf("llama path = %q, want /v1/acct/gw/compat/chat/completions", gotPath)
 	}
 
-	stream, err = StreamFor("cloudflare-ai-gateway", cfg)(ctx, req, Options{Model: "workers-ai/@cf/moonshotai/kimi-k2.6"})
+	stream, err = StreamFor("cloudflare-ai-gateway", cfg)(ctx, req, Options{Model: "workers-ai/@cf/zai-org/glm-5.3"})
 	if err != nil {
 		t.Fatal(err)
 	}

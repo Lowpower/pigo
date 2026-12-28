@@ -58,7 +58,7 @@ func applyEmbeddedCatalog() error {
 			}
 			models[i] = annotateBuiltin(models[i])
 		}
-		spec.Models = models
+		spec.Models = annotateClaudeFallbacks(id, models)
 		RegisterProvider(spec)
 	}
 	return nil
@@ -95,16 +95,27 @@ func annotateBuiltin(m Model) Model {
 	m = annotateOpenCodeGoMiniMax(m)
 	m = dropAnthropicDisabledOff(m)
 	m = annotateMidConvoSystem(m)
+	m = annotateClaudeMidConvoEffort(m)
 	return annotateAzureFoundryChat(fillOpus55ThinkingLevels(applyOpenRouterReasoning(m, true)))
 }
 
-// pi v1.3.0 generate-models.ts supportsAnthropicMidConvoSystemMessages.
+// pi v1.10.0 Claude mid-conversation system messages.
 // Dated snapshots (-YYYYMMDD) are included. Vertex ids with @ are not.
 var (
 	anthropicOpusMidConvo  = regexp.MustCompile(`^claude-opus-(?:4[.-]8|5(?:[.-]5)?)(?:-\d{8})?$`)
 	anthropic55MidConvo    = regexp.MustCompile(`^claude-(?:sonnet|haiku)-5[.-]5(?:-\d{8})?$`)
-	anthropicFableMidConvo = regexp.MustCompile(`^claude-(?:fable|mythos)-5(?:[.-]1)?(?:-\d{8})?$`)
+	anthropicFableMidConvo = regexp.MustCompile(`^claude-(?:fable|mythos)-5(?:[.-][12])?(?:-\d{8})?$`)
+	anthropicOpusEffort    = regexp.MustCompile(`^claude-opus-(?:5|5[.-]5)(?:-\d{8})?$`)
+	anthropic55Effort      = regexp.MustCompile(`^claude-(?:sonnet|haiku)-5[.-]5(?:-\d{8})?$`)
+	anthropicFableEffort   = regexp.MustCompile(`^claude-(?:fable|mythos)-5[.-][12](?:-\d{8})?$`)
 )
+
+// anthropicFallbackIDs is the pi v1.10.0 Anthropic server-side fallback table.
+var anthropicFallbackIDs = map[string][]string{
+	"claude-fable-5":   {"claude-opus-4-8", "claude-opus-5"},
+	"claude-fable-5-2": {"claude-opus-4-8", "claude-opus-5"},
+	"claude-opus-5":    {"claude-opus-4-8"},
+}
 
 func anthropicMidConvoSystemModel(id string) bool {
 	return anthropicOpusMidConvo.MatchString(id) || anthropic55MidConvo.MatchString(id) || anthropicFableMidConvo.MatchString(id)
@@ -130,6 +141,100 @@ func annotateMidConvoSystem(m Model) Model {
 		m.Compat.SupportsMidConvoToolChanges = true
 	}
 	return m
+}
+
+func bareClaudeID(id string) string {
+	id = strings.ToLower(strings.TrimSpace(id))
+	id = strings.TrimPrefix(id, "~")
+	id = strings.TrimPrefix(id, "anthropic/")
+	return id
+}
+
+func claudeMidConvoEffortID(id string) bool {
+	id = bareClaudeID(id)
+	return anthropicOpusEffort.MatchString(id) || anthropic55Effort.MatchString(id) || anthropicFableEffort.MatchString(id)
+}
+
+func claudeEffortProvider(m Model) bool {
+	switch m.Provider {
+	case "anthropic", "github-copilot", "opencode", "opencode-go", "cloudflare-ai-gateway", "vercel-ai-gateway":
+		return true
+	default:
+		return m.API == "anthropic-messages"
+	}
+}
+
+// annotateClaudeMidConvoEffort stamps pi v1.10.0 per-message effort.
+// Fable 5 stays off. OpenRouter Claude remains on openai-completions.
+func annotateClaudeMidConvoEffort(m Model) Model {
+	if !claudeEffortProvider(m) || !claudeMidConvoEffortID(m.ID) {
+		return m
+	}
+	if m.Compat == nil {
+		m.Compat = &Compat{}
+	}
+	m.Compat.SupportsMidConvoEffort = true
+	return m
+}
+
+func annotateClaudeFallbacks(provider string, list []Model) []Model {
+	if provider != "anthropic" || len(list) == 0 {
+		return list
+	}
+	byID := make(map[string]Model, len(list))
+	for _, m := range list {
+		byID[m.ID] = m
+	}
+	out := append([]Model(nil), list...)
+	for i, m := range out {
+		ids, ok := anthropicFallbackIDs[m.ID]
+		if !ok {
+			continue
+		}
+		if m.Compat != nil && len(m.Compat.AllowedFallbackModels) > 0 {
+			continue
+		}
+		if m.Compat != nil && m.Compat.SupportsMidConvoEffort {
+			kept := make([]string, 0, len(ids))
+			for _, id := range ids {
+				if claudeMidConvoEffortID(id) {
+					kept = append(kept, id)
+				}
+			}
+			ids = kept
+		}
+		fallbacks := make([]FallbackModel, 0, len(ids))
+		for _, id := range ids {
+			fb, ok := byID[id]
+			if !ok {
+				continue
+			}
+			fallbacks = append(fallbacks, FallbackModel{Provider: provider, Model: id, Cost: cloneCost(fb.Cost)})
+		}
+		if len(fallbacks) == 0 {
+			continue
+		}
+		if m.Compat == nil {
+			m.Compat = &Compat{}
+		} else {
+			cloned := *m.Compat
+			m.Compat = &cloned
+		}
+		m.Compat.AllowedFallbackModels = fallbacks
+		out[i] = m
+	}
+	return out
+}
+
+func cloneCost(in *Cost) *Cost {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	if in.Tiers != nil {
+		out.Tiers = append([]CostTier(nil), in.Tiers...)
+	}
+	return &out
 }
 
 // annotateXiaomiThinking limits MiMo to the documented on/off toggle.

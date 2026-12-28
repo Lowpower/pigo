@@ -121,16 +121,16 @@ func TestMixedProvidersAreRegistered(t *testing.T) {
 func TestOfflineDefaultIDs(t *testing.T) {
 	want := map[string]string{
 		"amazon-bedrock":             "us.anthropic.claude-opus-4-6-v1",
-		"anthropic":                  "claude-opus-4-8",
+		"anthropic":                  "claude-opus-5-5",
 		"ant-ling":                   "Ring-2.6-1T",
 		"azure":                      "gpt-5.4",
 		"baseten":                    "zai-org/GLM-5.2",
 		"cerebras":                   "gpt-oss-120b",
-		"cloudflare-ai-gateway":      "workers-ai/@cf/moonshotai/kimi-k2.6",
-		"cloudflare-workers-ai":      "@cf/moonshotai/kimi-k2.6",
+		"cloudflare-ai-gateway":      "workers-ai/@cf/zai-org/glm-5.3",
+		"cloudflare-workers-ai":      "@cf/zai-org/glm-5.3",
 		"deepseek":                   "deepseek-v4-pro",
 		"fireworks":                  "accounts/fireworks/models/kimi-k3",
-		"github-copilot":             "gpt-5.4",
+		"github-copilot":             "gpt-6.1-sol",
 		"google":                     "gemini-3.1-pro-preview",
 		"google-vertex":              "gemini-3.1-pro-preview",
 		"groq":                       "openai/gpt-oss-120b",
@@ -140,7 +140,7 @@ func TestOfflineDefaultIDs(t *testing.T) {
 		"meta":                       "muse-spark-1.3",
 		"minimax":                    "MiniMax-M2.7",
 		"minimax-cn":                 "MiniMax-M2.7",
-		"mistral":                    "devstral-medium-latest",
+		"mistral":                    "mistral-medium-latest",
 		"moonshotai":                 "kimi-k2.6",
 		"moonshotai-cn":              "kimi-k2.6",
 		"nvidia":                     "nvidia/nemotron-3-ultra-550b-a55b",
@@ -157,10 +157,10 @@ func TestOfflineDefaultIDs(t *testing.T) {
 		"typesafe":                   "",
 		"vercel-ai-gateway":          "zai/glm-5.1",
 		"xai":                        "grok-4.7",
-		"xiaomi":                     "mimo-v2.5-pro",
-		"xiaomi-token-plan-ams":      "mimo-v2.5-pro",
-		"xiaomi-token-plan-cn":       "mimo-v2.5-pro",
-		"xiaomi-token-plan-sgp":      "mimo-v2.5-pro",
+		"xiaomi":                     "mimo-v2.6-pro",
+		"xiaomi-token-plan-ams":      "mimo-v2.6-pro",
+		"xiaomi-token-plan-cn":       "mimo-v2.6-pro",
+		"xiaomi-token-plan-sgp":      "mimo-v2.6-pro",
 		"zai":                        "glm-5.3",
 		"zai-coding-cn":              "glm-5.3",
 	}
@@ -275,7 +275,7 @@ func TestRemainingNewAPIProvidersRegistered(t *testing.T) {
 		needBase           bool
 	}{
 		{"google-vertex", "google-vertex", "gemini-3.1-pro-preview", false},
-		{"mistral", "mistral-conversations", "devstral-medium-latest", true},
+		{"mistral", "mistral-conversations", "mistral-medium-latest", true},
 		{"openai-codex", "openai-codex-responses", "gpt-6.1-sol", true},
 		{"radius", "pigo-messages", "balanced", false},
 	}
