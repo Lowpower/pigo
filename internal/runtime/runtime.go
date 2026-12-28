@@ -1430,6 +1430,8 @@ func (t extTool) Execute(ctx context.Context, args map[string]any) (string, bool
 
 // Close flushes telemetry then stops extension subprocesses.
 func (e *Engine) Close() {
+	e.cancelCacheWarmer()
+	e.releaseSessionResources(e.sessionID())
 	e.closeMCP()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -1441,6 +1443,29 @@ func (e *Engine) Close() {
 	for _, h := range e.Hosts {
 		_ = h.Close()
 	}
+}
+
+func (e *Engine) cancelCacheWarmer() {
+	if e != nil && e.warmer != nil {
+		e.warmer.Cancel()
+	}
+}
+
+// releaseSessionResources drops process-local provider state for sessionID.
+// An empty id is ignored so one engine cannot clear another live session.
+func (e *Engine) releaseSessionResources(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	_ = ai.CleanupSessionResources(sessionID)
+}
+
+func (e *Engine) releaseReplacedSession(oldID string) {
+	e.cancelCacheWarmer()
+	if oldID == "" || oldID == e.sessionID() {
+		return
+	}
+	e.releaseSessionResources(oldID)
 }
 
 func (e *Engine) wireTelemetry() {
@@ -1870,18 +1895,22 @@ func (e *Engine) sessionID() string {
 
 // AdoptSession attaches a session manager and records how many entries are already persisted.
 func (e *Engine) AdoptSession(s *session.Manager) {
+	oldID := e.sessionID()
 	e.Opts.Session = s
 	if s == nil {
 		e.persisted = 0
+		e.releaseReplacedSession(oldID)
 		return
 	}
 	e.persisted = len(session.ModelMessages(session.ContextEntries(s)))
 	e.applySessionToolPolicy(s)
 	e.restoreSessionSelection()
+	e.releaseReplacedSession(oldID)
 }
 
 // NewSession starts a fresh session, emitting shutdown/start extension events.
 func (e *Engine) NewSession(parent string) bool {
+	oldID := e.sessionID()
 	if !e.beginSessionChange("session_before_switch") {
 		return false
 	}
@@ -1896,6 +1925,7 @@ func (e *Engine) NewSession(parent string) bool {
 	e.pendingTools = nil
 	e.mu.Unlock()
 	e.finishSessionChange()
+	e.releaseReplacedSession(oldID)
 	return true
 }
 

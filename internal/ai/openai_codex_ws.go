@@ -44,19 +44,57 @@ var (
 	codexSSEFallback = map[string]struct{}{}
 )
 
+func init() {
+	RegisterSessionResourceCleanup(closeCodexWebSocketSessions)
+}
+
 func resetCodexWebSocketCache() {
+	closeCodexWebSocketSessions("")
+	codexWSMu.Lock()
+	codexSSEFallback = map[string]struct{}{}
+	codexWSMu.Unlock()
+}
+
+// closeCodexWebSocketSessions closes cached Codex sockets for sessionID.
+// An empty sessionID closes every cached session. Continuation state lives on
+// the cached connection, so dropping the entry drops that state too.
+// Sticky SSE fallback is left in place, matching Pi.
+func closeCodexWebSocketSessions(sessionID string) {
 	codexWSMu.Lock()
 	defer codexWSMu.Unlock()
-	for _, accounts := range codexWSCache {
-		for _, e := range accounts {
-			if e.idleTimer != nil {
-				e.idleTimer.Stop()
+	if sessionID == "" {
+		for _, accounts := range codexWSCache {
+			for _, e := range accounts {
+				closeCachedWSConn(e)
 			}
-			_ = e.conn.Close()
 		}
+		codexWSCache = map[string]map[string]*cachedWSConn{}
+		return
 	}
-	codexWSCache = map[string]map[string]*cachedWSConn{}
-	codexSSEFallback = map[string]struct{}{}
+	for _, e := range codexWSCache[sessionID] {
+		closeCachedWSConn(e)
+	}
+	delete(codexWSCache, sessionID)
+}
+
+func closeCachedWSConn(e *cachedWSConn) {
+	if e == nil {
+		return
+	}
+	if e.idleTimer != nil {
+		e.idleTimer.Stop()
+		e.idleTimer = nil
+	}
+	e.continuation = nil
+	if e.conn != nil {
+		_ = e.conn.Close()
+	}
+}
+
+func codexWSSessionCached(sessionID string) bool {
+	codexWSMu.Lock()
+	defer codexWSMu.Unlock()
+	return len(codexWSCache[sessionID]) > 0
 }
 
 func codexSessionStickySSE(sessionID string) bool {
@@ -266,13 +304,14 @@ func (c *OpenAICodexClient) acquireWS(ctx context.Context, sessionID string) (ws
 func (c *OpenAICodexClient) releaseCachedWS(sessionID, account string, entry *cachedWSConn, keep bool) {
 	codexWSMu.Lock()
 	defer codexWSMu.Unlock()
-	if !keep {
-		if entry.idleTimer != nil {
-			entry.idleTimer.Stop()
-			entry.idleTimer = nil
-		}
-		_ = entry.conn.Close()
-		if accounts := codexWSCache[sessionID]; accounts != nil && accounts[account] == entry {
+	cached := false
+	if accounts := codexWSCache[sessionID]; accounts != nil && accounts[account] == entry {
+		cached = true
+	}
+	if !keep || !cached {
+		closeCachedWSConn(entry)
+		if cached {
+			accounts := codexWSCache[sessionID]
 			delete(accounts, account)
 			if len(accounts) == 0 {
 				delete(codexWSCache, sessionID)
