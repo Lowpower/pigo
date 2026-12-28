@@ -130,6 +130,132 @@ func TestGenerateImagesRejectsEmptyPromptAndHTTPError(t *testing.T) {
 	}
 }
 
+func TestGenerateImagesRoutesByAPIAndSendsOptions(t *testing.T) {
+	var paths []string
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		body, _ := io.ReadAll(r.Body)
+		var req map[string]any
+		_ = json.Unmarshal(body, &req)
+		bodies = append(bodies, req)
+		if strings.HasSuffix(r.URL.Path, "/images") {
+			_, _ = w.Write([]byte(`{"data":[{"b64_json":"` + testPNG + `","media_type":"image/png"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"cost":0.04}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"images":[{"image_url":"data:image/png;base64,` + testPNG + `"}]}}]}`))
+	}))
+	defer srv.Close()
+
+	ref := ImageContent{Type: "image", MimeType: "image/jpeg", Data: "/9j/4AAQ"}
+	chat := models.Model{ID: "google/gemini-2.5-flash-image", API: "openrouter-chat-images", BaseURL: srv.URL + "/v1", Output: []string{"image", "text"}}
+	got, err := GenerateImagesRequest(context.Background(), chat, ImagesRequest{
+		Prompt: "a cat", References: []ImageContent{ref}, AspectRatio: "16:9", Size: "2K",
+	}, ClientConfig{APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Images) != 1 || got.Images[0].Data != testPNG {
+		t.Fatalf("chat images = %+v", got.Images)
+	}
+	if len(paths) != 1 || paths[0] != "/v1/chat/completions" {
+		t.Fatalf("chat path = %v", paths)
+	}
+	cfg, _ := bodies[0]["image_config"].(map[string]any)
+	if cfg["aspect_ratio"] != "16:9" || cfg["image_size"] != "2K" {
+		t.Fatalf("image_config = %#v", bodies[0]["image_config"])
+	}
+	mods, _ := bodies[0]["modalities"].([]any)
+	if len(mods) != 2 || mods[0] != "image" || mods[1] != "text" {
+		t.Fatalf("modalities = %#v", bodies[0]["modalities"])
+	}
+	msgs, _ := bodies[0]["messages"].([]any)
+	msg, _ := msgs[0].(map[string]any)
+	content, _ := msg["content"].([]any)
+	if len(content) != 2 {
+		t.Fatalf("content = %#v", content)
+	}
+
+	images := models.Model{ID: "black-forest-labs/flux.2-pro", API: "openrouter-images", BaseURL: srv.URL + "/v1"}
+	got, err = GenerateImagesRequest(context.Background(), images, ImagesRequest{
+		Prompt: "a dog", References: []ImageContent{ref}, AspectRatio: "1:1", Size: "1K",
+	}, ClientConfig{APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Images) != 1 || got.Images[0].MimeType != "image/png" || got.Usage == nil || got.Usage.Cost.Total != 0.04 {
+		t.Fatalf("images result = %+v", got)
+	}
+	if paths[1] != "/v1/images" {
+		t.Fatalf("images path = %v", paths)
+	}
+	if bodies[1]["prompt"] != "a dog" || bodies[1]["response_format"] != "b64_json" || bodies[1]["aspect_ratio"] != "1:1" || bodies[1]["resolution"] != "1K" {
+		t.Fatalf("images body = %#v", bodies[1])
+	}
+	refs, _ := bodies[1]["input_references"].([]any)
+	if len(refs) != 1 {
+		t.Fatalf("input_references = %#v", bodies[1]["input_references"])
+	}
+}
+
+func TestGenerateImagesEndpointErrorsAndNoRetry(t *testing.T) {
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		http.Error(w, `{"error":{"message":"Upstream error"}}`, http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	model := models.Model{ID: "flux", API: "openrouter-images", BaseURL: srv.URL + "/v1"}
+	_, err := GenerateImages(context.Background(), model, "x", ClientConfig{APIKey: "k"})
+	if err == nil || !strings.Contains(err.Error(), "500") {
+		t.Fatalf("err = %v", err)
+	}
+	if hits != 1 {
+		t.Fatalf("hits = %d", hits)
+	}
+
+	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer empty.Close()
+	_, err = GenerateImages(context.Background(), models.Model{ID: "flux", API: "openrouter-images", BaseURL: empty.URL + "/v1"}, "x", ClientConfig{APIKey: "k"})
+	if err == nil || !strings.Contains(err.Error(), "no image") {
+		t.Fatalf("empty = %v", err)
+	}
+
+	missing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"b64_json":"QQQ"}]}`))
+	}))
+	defer missing.Close()
+	_, err = GenerateImages(context.Background(), models.Model{ID: "flux", API: "openrouter-images", BaseURL: missing.URL + "/v1"}, "x", ClientConfig{APIKey: "k"})
+	if err == nil || !strings.Contains(err.Error(), "media type") {
+		t.Fatalf("media = %v", err)
+	}
+}
+
+func TestGenerateImagesChatFinishReasonAndNoChoices(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"error","native_finish_reason":"IMAGE_SAFETY","message":{}}],"usage":{"prompt_tokens":1,"completion_tokens":2,"cost":0}}`))
+	}))
+	defer srv.Close()
+	got, err := GenerateImages(context.Background(), models.Model{ID: "m", BaseURL: srv.URL + "/v1"}, "x", ClientConfig{APIKey: "k"})
+	if err == nil || !strings.Contains(err.Error(), "finish_reason: error") || !strings.Contains(err.Error(), "IMAGE_SAFETY") {
+		t.Fatalf("err = %v", err)
+	}
+	if got.Usage == nil || got.Usage.Cost.Total != 0 {
+		t.Fatalf("usage = %+v", got.Usage)
+	}
+
+	none := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"error":{"message":"nope"}}`))
+	}))
+	defer none.Close()
+	_, err = GenerateImages(context.Background(), models.Model{ID: "m", BaseURL: none.URL + "/v1"}, "x", ClientConfig{APIKey: "k"})
+	if err == nil || !strings.Contains(err.Error(), "nope") {
+		t.Fatalf("no choices = %v", err)
+	}
+}
+
 func TestGenerateImagesAppliesModelsJSONHeaders(t *testing.T) {
 	var got http.Header
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
