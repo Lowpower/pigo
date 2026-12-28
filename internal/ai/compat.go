@@ -277,8 +277,8 @@ func midConvoEffortTurn(opts Options) bool {
 	if !midConvoEffort(opts) {
 		return false
 	}
-	level := strings.ToLower(strings.TrimSpace(opts.Thinking))
-	return level != "" && level != "off"
+	canonical, _ := resolvedThinking(opts)
+	return canonical != "" && canonical != "off"
 }
 
 // activeMidConvoEffort is the effort written on this turn's message marker.

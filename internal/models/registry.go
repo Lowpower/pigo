@@ -406,7 +406,8 @@ func applyOverlays(providerID string, list []Model) []Model {
 		list = mergeOverlay(providerID, list, chatModels(saved))
 	}
 	list = mergeOverlay(providerID, list, userOverlay(providerID))
-	return applyModelOverrides(providerID, list)
+	list = applyModelOverrides(providerID, list)
+	return annotateClaudeFallbacks(providerID, list)
 }
 
 // modelsInOverlay keeps baseline rows whose id is in overlay.
@@ -528,7 +529,7 @@ func mergeOverlay(providerID string, base, extra []Model) []Model {
 			if len(m.Headers) > 0 {
 				out[i].Headers = cloneHeaders(m.Headers)
 			}
-			out[i] = fillOpus55ThinkingLevels(out[i])
+			out[i] = annotateBuiltin(fillOpus55ThinkingLevels(out[i]))
 			continue
 		}
 		m.SamplingParams = MergeSamplingParams(nil, m.SamplingParams)
@@ -541,7 +542,7 @@ func mergeOverlay(providerID string, base, extra []Model) []Model {
 		} else {
 			m = ensureOpenRouterFormat(m)
 		}
-		m = fillOpus55ThinkingLevels(m)
+		m = annotateBuiltin(fillOpus55ThinkingLevels(m))
 		idx[overlayKey(m)] = len(out)
 		out = append(out, m)
 	}

@@ -55,18 +55,18 @@ func TestOpenRouterCatalogAppliesReasoningMetadata(t *testing.T) {
 		t.Fatalf("glm levels = %v", levels)
 	}
 
-	step, ok := Lookup("openrouter", "stepfun/step-5-preview")
+	step, ok := Lookup("openrouter", "google/gemini-3.1-pro-preview")
 	if !ok {
-		t.Fatal("missing stepfun/step-5-preview")
+		t.Fatal("missing google/gemini-3.1-pro-preview")
 	}
 	if step.Compat == nil || step.Compat.ThinkingFormat != "openrouter" {
-		t.Fatalf("step format = %+v", step.Compat)
+		t.Fatalf("gemini format = %+v", step.Compat)
 	}
 	if mapped, present := step.ThinkingLevelMap["off"]; !present || mapped != nil {
 		t.Fatalf("mandatory off = %v present=%v", mapped, present)
 	}
 	if stringsJoin(step.ThinkingLevelsFor()) != "low,medium,high" {
-		t.Fatalf("step levels = %v", step.ThinkingLevelsFor())
+		t.Fatalf("gemini levels = %v", step.ThinkingLevelsFor())
 	}
 }
 

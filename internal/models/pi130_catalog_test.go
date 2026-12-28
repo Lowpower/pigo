@@ -78,13 +78,13 @@ func TestPi130CloudflareDashedClaudeIDs(t *testing.T) {
 	if _, ok := Lookup("cloudflare-ai-gateway", "anthropic/claude-opus-5.5"); ok {
 		t.Fatal("dotted anthropic/claude-opus-5.5 still registered")
 	}
-	if _, ok := Lookup("cloudflare-ai-gateway", "anthropic/claude-sonnet-4-5"); !ok {
-		t.Fatal("missing dashed anthropic/claude-sonnet-4-5")
+	if _, ok := Lookup("cloudflare-ai-gateway", "anthropic/claude-sonnet-4-6"); !ok {
+		t.Fatal("missing dashed anthropic/claude-sonnet-4-6")
 	}
 	if _, ok := Lookup("cloudflare-ai-gateway", "openai/gpt-6.1-sol"); !ok {
 		t.Fatal("openai gateway id was rewritten")
 	}
-	if _, ok := Lookup("cloudflare-ai-gateway", "workers-ai/@cf/moonshotai/kimi-k2.6"); !ok {
+	if _, ok := Lookup("cloudflare-ai-gateway", "workers-ai/@cf/zai-org/glm-5.3"); !ok {
 		t.Fatal("workers-ai mirror id changed")
 	}
 }

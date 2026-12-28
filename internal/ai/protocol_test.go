@@ -428,7 +428,7 @@ func strPtrAI(v string) *string { return &v }
 func boolPtrAI(v bool) *bool { return &v }
 
 func TestOpenRouterMetadataWire(t *testing.T) {
-	step, ok := models.Lookup("openrouter", "stepfun/step-5-preview")
+	step, ok := models.Lookup("openrouter", "google/gemini-3.1-pro-preview")
 	if !ok {
 		t.Fatal("missing mandatory model")
 	}
@@ -919,6 +919,79 @@ func TestBuildAnthropicMidConvoEffortSelectedLevel(t *testing.T) {
 		if m["role"] == "system" {
 			t.Fatalf("off marker = %#v", msg)
 		}
+	}
+}
+
+func TestBuildAnthropicFable52MidConvoEffort(t *testing.T) {
+	opts := Options{Provider: "anthropic", Model: "claude-fable-5-2", Thinking: "low"}
+	body, err := buildAnthropicRequest(Context{Messages: []Message{{Role: RoleUser, Content: "hi"}}}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := decodeAnthropicRequest(t, body)
+	oc, _ := req["output_config"].(map[string]any)
+	if oc["effort"] != "high" {
+		t.Fatalf("top-level effort = %#v", req["output_config"])
+	}
+	msgs, _ := req["messages"].([]any)
+	if len(msgs) == 0 || !reflect.DeepEqual(msgs[len(msgs)-1], effortMarker("low")) {
+		t.Fatalf("marker = %#v", msgs)
+	}
+	fb, _ := req["fallbacks"].([]any)
+	if len(fb) != 1 || fb[0].(map[string]any)["model"] != "claude-opus-5" {
+		t.Fatalf("fallbacks = %#v", req["fallbacks"])
+	}
+
+	offBody, err := buildAnthropicRequest(Context{Messages: []Message{{Role: RoleUser, Content: "hi"}}},
+		Options{Provider: "anthropic", Model: "claude-fable-5-2", Thinking: "off"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := decodeAnthropicRequest(t, offBody)
+	if _, ok := off["output_config"]; ok {
+		t.Fatalf("off output_config = %#v", off["output_config"])
+	}
+}
+
+func TestGatewayUnsupportedOffUsesLowestLevel(t *testing.T) {
+	cases := []struct {
+		provider, model string
+	}{
+		{"github-copilot", "claude-sonnet-5.5"},
+		{"cloudflare-ai-gateway", "anthropic/claude-opus-5-5"},
+		{"cloudflare-ai-gateway", "anthropic/claude-sonnet-5-5"},
+		{"vercel-ai-gateway", "anthropic/claude-opus-5.5"},
+		{"vercel-ai-gateway", "anthropic/claude-sonnet-5.5"},
+	}
+	for _, tc := range cases {
+		body, err := buildAnthropicRequest(Context{Messages: []Message{{Role: RoleUser, Content: "hi"}}},
+			Options{Provider: tc.provider, Model: tc.model, Thinking: "off"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := decodeAnthropicRequest(t, body)
+		th, _ := req["thinking"].(map[string]any)
+		if th["type"] != "adaptive" {
+			t.Fatalf("%s/%s thinking = %#v", tc.provider, tc.model, req["thinking"])
+		}
+		oc, _ := req["output_config"].(map[string]any)
+		if oc["effort"] != "high" {
+			t.Fatalf("%s/%s top-level effort = %#v", tc.provider, tc.model, req["output_config"])
+		}
+		msgs, _ := req["messages"].([]any)
+		if len(msgs) == 0 || !reflect.DeepEqual(msgs[len(msgs)-1], effortMarker("low")) {
+			t.Fatalf("%s/%s marker = %#v", tc.provider, tc.model, msgs)
+		}
+	}
+
+	body, err := buildAnthropicRequest(Context{Messages: []Message{{Role: RoleUser, Content: "hi"}}},
+		Options{Provider: "anthropic", Model: "claude-opus-5-5", Thinking: "off"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := decodeAnthropicRequest(t, body)
+	if _, ok := req["thinking"]; ok {
+		t.Fatalf("anthropic direct off should omit thinking: %#v", req["thinking"])
 	}
 }
 

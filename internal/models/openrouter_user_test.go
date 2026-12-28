@@ -91,8 +91,8 @@ func TestPrepareCatalogUsesOpenRouterUserModels(t *testing.T) {
 		}
 		topCtx, topMax := 262_144, 32_768
 		body := map[string]any{"data": []openRouterAPIModel{
-			{ID: "stepfun/step-5-preview", TopProvider: &openRouterTopProvider{ContextLength: &topCtx, MaxCompletionTokens: &topMax}, Pricing: &openRouterAPIPricing{Prompt: "0.000003", Completion: "0.000015"}},
-			{ID: "openrouter/bodybuilder", ContextLength: intPtr(0), TopProvider: &openRouterTopProvider{ContextLength: intPtr(0), MaxCompletionTokens: intPtr(0)}},
+			{ID: "anthropic/claude-fable-5.2", TopProvider: &openRouterTopProvider{ContextLength: &topCtx, MaxCompletionTokens: &topMax}, Pricing: &openRouterAPIPricing{Prompt: "0.000003", Completion: "0.000015"}},
+			{ID: "aion-labs/aion-3.0-mini", ContextLength: intPtr(0), TopProvider: &openRouterTopProvider{ContextLength: intPtr(0), MaxCompletionTokens: intPtr(0)}},
 			{ID: "openrouter/auto", Pricing: &openRouterAPIPricing{Prompt: "-1", Completion: "-1"}},
 			{ID: "remote-only", TopProvider: &openRouterTopProvider{ContextLength: intPtr(500)}, Pricing: &openRouterAPIPricing{Prompt: "0.000001", Completion: "0.000002"}},
 			{ID: "only-on-key"},
@@ -119,13 +119,13 @@ func TestPrepareCatalogUsesOpenRouterUserModels(t *testing.T) {
 	if hits.Load() != 1 {
 		t.Fatalf("hits = %d", hits.Load())
 	}
-	step, ok := Lookup("openrouter", "stepfun/step-5-preview")
+	step, ok := Lookup("openrouter", "anthropic/claude-fable-5.2")
 	if !ok || step.ContextWindow != 262_144 || step.MaxTokens != 32_768 || step.Cost == nil || step.Cost.Input != 3 || step.Cost.Output != 15 {
-		t.Fatalf("step = %+v cost=%+v ok=%v", step, step.Cost, ok)
+		t.Fatalf("fable = %+v cost=%+v ok=%v", step, step.Cost, ok)
 	}
-	body, ok := Lookup("openrouter", "openrouter/bodybuilder")
-	if !ok || body.ContextWindow != 128_000 || body.MaxTokens != 128_000 {
-		t.Fatalf("bodybuilder = %+v ok=%v", body, ok)
+	mini, ok := Lookup("openrouter", "aion-labs/aion-3.0-mini")
+	if !ok || mini.ContextWindow != 131_072 || mini.MaxTokens != 32_768 {
+		t.Fatalf("aion mini = %+v ok=%v", mini, ok)
 	}
 	auto, ok := Lookup("openrouter", "openrouter/auto")
 	if !ok || auto.Cost == nil || auto.Cost.Input != 0 || auto.Cost.Output != 0 {
@@ -165,9 +165,9 @@ func TestPrepareCatalogUsesOpenRouterUserModels(t *testing.T) {
 	if hits.Load() != 1 {
 		t.Fatalf("offline hits = %d", hits.Load())
 	}
-	step, ok = Lookup("openrouter", "stepfun/step-5-preview")
+	step, ok = Lookup("openrouter", "anthropic/claude-fable-5.2")
 	if !ok || step.ContextWindow != 262_144 {
-		t.Fatalf("offline step = %+v ok=%v", step, ok)
+		t.Fatalf("offline fable = %+v ok=%v", step, ok)
 	}
 	if _, ok := Lookup("openrouter", "openrouter/free"); ok {
 		t.Fatal("offline restored a chat model the key cannot use")
@@ -207,7 +207,7 @@ func TestPrepareCatalogOpenRouterUnauthorizedKeepsSnapshotAndCache(t *testing.T)
 		if mode.Load() == 0 {
 			top := 111
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": []openRouterAPIModel{
-				{ID: "stepfun/step-5-preview", TopProvider: &openRouterTopProvider{ContextLength: &top}},
+				{ID: "anthropic/claude-fable-5.2", TopProvider: &openRouterTopProvider{ContextLength: &top}},
 			}})
 			return
 		}

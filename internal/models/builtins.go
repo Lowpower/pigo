@@ -106,7 +106,7 @@ func registerBuiltins() {
 		Env:        []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
 		BaseURL:    "https://api.anthropic.com",
 		DefaultAPI: "anthropic-messages",
-		DefaultID:  "claude-opus-4-8",
+		DefaultID:  "claude-opus-5-5",
 	})
 	RegisterProvider(ProviderSpec{
 		ID:         "openai",

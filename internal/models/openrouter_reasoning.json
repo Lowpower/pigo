@@ -26,6 +26,15 @@
         "low"
       ]
     },
+    "amazon/ergo-1.0": {
+      "mandatory": true
+    },
+    "amazon/ergo-1.0:batch": {
+      "mandatory": true
+    },
+    "amazon/ergo-1.0:tee": {
+      "mandatory": true
+    },
     "anthropic/claude-fable-5": {
       "mandatory": true,
       "supported_efforts": [
@@ -56,6 +65,26 @@
         "low"
       ]
     },
+    "anthropic/claude-fable-5.2": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "anthropic/claude-fable-5.2:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
     "anthropic/claude-fable-5:batch": {
       "mandatory": true,
       "supported_efforts": [
@@ -72,10 +101,42 @@
         "xhigh",
         "high",
         "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "anthropic/claude-haiku-5.5:batch": {
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "none"
+      ]
+    },
+    "anthropic/claude-mythos-5": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "anthropic/claude-mythos-5.1": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "anthropic/claude-mythos-5.2": {
+      "mandatory": true,
       "supported_efforts": [
         "max",
         "xhigh",
@@ -89,7 +150,8 @@
         "max",
         "high",
         "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "anthropic/claude-opus-4.6:batch": {
@@ -97,7 +159,8 @@
         "max",
         "high",
         "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "anthropic/claude-opus-4.7": {
@@ -106,7 +169,8 @@
         "xhigh",
         "high",
         "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "anthropic/claude-opus-4.7:batch": {
@@ -115,7 +179,8 @@
         "xhigh",
         "high",
         "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "anthropic/claude-opus-4.8": {
@@ -124,7 +189,8 @@
         "xhigh",
         "high",
         "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "anthropic/claude-opus-4.8:batch": {
@@ -133,7 +199,8 @@
         "xhigh",
         "high",
         "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "anthropic/claude-opus-5": {
@@ -142,7 +209,8 @@
         "xhigh",
         "high",
         "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "anthropic/claude-opus-5.5": {
@@ -165,7 +233,8 @@
         "low"
       ]
     },
-    "anthropic/claude-opus-5:batch": {
+    "anthropic/claude-opus-5.6": {
+      "mandatory": true,
       "supported_efforts": [
         "max",
         "xhigh",
@@ -174,12 +243,33 @@
         "low"
       ]
     },
+    "anthropic/claude-opus-5.6:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "anthropic/claude-opus-5:batch": {
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "none"
+      ]
+    },
     "anthropic/claude-sonnet-4.6": {
       "supported_efforts": [
         "max",
         "high",
         "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "anthropic/claude-sonnet-4.6:batch": {
@@ -187,7 +277,8 @@
         "max",
         "high",
         "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "anthropic/claude-sonnet-5": {
@@ -196,7 +287,8 @@
         "xhigh",
         "high",
         "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "anthropic/claude-sonnet-5.5": {
@@ -219,7 +311,8 @@
         "low"
       ]
     },
-    "anthropic/claude-sonnet-5:batch": {
+    "anthropic/claude-sonnet-5.6": {
+      "mandatory": true,
       "supported_efforts": [
         "max",
         "xhigh",
@@ -228,14 +321,40 @@
         "low"
       ]
     },
-    "arcee-ai/trinity-large-thinking": {
-      "mandatory": true
-    },
-    "bytedance-seed/seed-2.0-code": {
+    "anthropic/claude-sonnet-5.6:batch": {
+      "mandatory": true,
       "supported_efforts": [
+        "max",
+        "xhigh",
         "high",
         "medium",
         "low"
+      ]
+    },
+    "anthropic/claude-sonnet-5:batch": {
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "none"
+      ]
+    },
+    "baidu/ernie-5.5-flash-preview": {
+      "supported_efforts": [
+        "high",
+        "medium",
+        "low",
+        "none"
+      ]
+    },
+    "baidu/ernie-light-dt-1.0-intl": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
       ]
     },
     "bytedance-seed/seed-2.0-lite": {
@@ -243,7 +362,8 @@
         "high",
         "medium",
         "low",
-        "minimal"
+        "minimal",
+        "none"
       ]
     },
     "bytedance-seed/seed-2.0-mini": {
@@ -251,11 +371,9 @@
         "high",
         "medium",
         "low",
-        "minimal"
+        "minimal",
+        "none"
       ]
-    },
-    "deepseek/deepseek-r1": {
-      "mandatory": true
     },
     "deepseek/deepseek-r1-0528": {
       "mandatory": true
@@ -263,64 +381,122 @@
     "deepseek/deepseek-v4-flash": {
       "supported_efforts": [
         "xhigh",
-        "high"
+        "high",
+        "none"
       ]
     },
     "deepseek/deepseek-v4-flash-0731": {
       "supported_efforts": [
         "max",
         "high",
-        "low"
+        "low",
+        "none"
+      ]
+    },
+    "deepseek/deepseek-v4-flash-0731:batch": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
       ]
     },
     "deepseek/deepseek-v4-flash-vision-exp": {
       "supported_efforts": [
         "max",
         "high",
-        "low"
+        "low",
+        "none"
       ]
     },
     "deepseek/deepseek-v4-pro": {
       "supported_efforts": [
         "xhigh",
-        "high"
+        "high",
+        "none"
       ]
     },
     "deepseek/deepseek-v4-pro-0813": {
       "supported_efforts": [
         "max",
         "high",
-        "low"
+        "low",
+        "none"
       ]
     },
     "deepseek/deepseek-v4.1-flash": {
       "supported_efforts": [
         "max",
         "high",
-        "low"
+        "low",
+        "none"
+      ]
+    },
+    "deepseek/deepseek-v4.1-flash-1017": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "deepseek/deepseek-v4.1-flash-1017:batch": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "deepseek/deepseek-v4.1-flash-1017:tee": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "deepseek/deepseek-v4.1-flash-1214": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "deepseek/deepseek-v4.1-flash-1214:batch": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "deepseek/deepseek-v4.1-flash-1214:tee": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
       ]
     },
     "deepseek/deepseek-v4.1-flash:batch": {
       "supported_efforts": [
         "max",
         "high",
-        "low"
+        "low",
+        "none"
       ]
     },
     "fireworks/ember-1": {
       "supported_efforts": [
         "max",
         "high",
-        "low"
+        "low",
+        "none"
       ]
     },
-    "google/gemini-2.5-pro": {
-      "mandatory": true
-    },
     "google/gemini-2.5-pro-preview": {
-      "mandatory": true
-    },
-    "google/gemini-2.5-pro:batch": {
       "mandatory": true
     },
     "google/gemini-3-flash-preview": {
@@ -328,7 +504,8 @@
         "high",
         "medium",
         "low",
-        "minimal"
+        "minimal",
+        "none"
       ]
     },
     "google/gemini-3-flash-preview:batch": {
@@ -336,7 +513,8 @@
         "high",
         "medium",
         "low",
-        "minimal"
+        "minimal",
+        "none"
       ]
     },
     "google/gemini-3-pro-image": {
@@ -348,13 +526,15 @@
     "google/gemini-3.1-flash-image": {
       "supported_efforts": [
         "high",
-        "minimal"
+        "minimal",
+        "none"
       ]
     },
     "google/gemini-3.1-flash-image-preview": {
       "supported_efforts": [
         "high",
-        "minimal"
+        "minimal",
+        "none"
       ]
     },
     "google/gemini-3.1-flash-lite": {
@@ -362,13 +542,22 @@
         "high",
         "medium",
         "low",
-        "minimal"
+        "minimal",
+        "none"
       ]
     },
     "google/gemini-3.1-flash-lite-image": {
       "supported_efforts": [
         "high",
-        "minimal"
+        "minimal",
+        "none"
+      ]
+    },
+    "google/gemini-3.1-flash-lite-image:batch": {
+      "supported_efforts": [
+        "high",
+        "minimal",
+        "none"
       ]
     },
     "google/gemini-3.1-flash-lite-preview": {
@@ -376,7 +565,8 @@
         "high",
         "medium",
         "low",
-        "minimal"
+        "minimal",
+        "none"
       ]
     },
     "google/gemini-3.1-flash-lite:batch": {
@@ -384,7 +574,8 @@
         "high",
         "medium",
         "low",
-        "minimal"
+        "minimal",
+        "none"
       ]
     },
     "google/gemini-3.1-pro-preview": {
@@ -497,10 +688,134 @@
         "low"
       ]
     },
+    "google/gemini-4-argon": {
+      "mandatory": true,
+      "supported_efforts": [
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "google/gemini-4-argon:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "google/gemini-4-carbon": {
+      "mandatory": true,
+      "supported_efforts": [
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "google/gemini-4-carbon:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "google/gemini-4-hydrogen": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "google/gemini-4-hydrogen:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "google/gemini-4-neon": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "google/gemini-4-neon:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "google/gemini-helium": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "minimal"
+      ]
+    },
+    "google/gemini-helium:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "minimal"
+      ]
+    },
     "google/gemini-nano-banana-2.1": {
       "supported_efforts": [
         "high",
-        "minimal"
+        "minimal",
+        "none"
+      ]
+    },
+    "google/gemini-nano-banana-2.1:batch": {
+      "supported_efforts": [
+        "high",
+        "minimal",
+        "none"
+      ]
+    },
+    "google/gemini-nano-banana-3": {
+      "supported_efforts": [
+        "high",
+        "minimal",
+        "none"
+      ]
+    },
+    "google/gemini-nano-banana-3:batch": {
+      "supported_efforts": [
+        "high",
+        "minimal",
+        "none"
+      ]
+    },
+    "google/gemini-omni-1.1-flash": {
+      "mandatory": true,
+      "supported_efforts": [
+        "high",
+        "low"
+      ]
+    },
+    "google/gemini-omni-1.2-flash": {
+      "mandatory": true,
+      "supported_efforts": [
+        "high",
+        "low"
       ]
     },
     "ibm-granite/granite-4.2-8b": {
@@ -510,26 +825,65 @@
         "none"
       ]
     },
-    "inception/mercury-2": {
-      "supported_efforts": [
-        "high",
-        "medium",
-        "low",
-        "none"
-      ]
-    },
-    "inception/mercury-2.5": {
-      "supported_efforts": [
-        "high",
-        "medium",
-        "low",
-        "none"
-      ]
-    },
-    "liquid/lfm-2.5-2.6b:free": {
+    "liquid/lfm-2.5-24b-a2b": {
       "mandatory": true
     },
+    "liquid/lfm-3-1.7b": {
+      "mandatory": true
+    },
+    "liquid/lfm-3-1.7b:free": {
+      "mandatory": true
+    },
+    "meta/muse-ember": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "minimal"
+      ]
+    },
+    "meta/muse-ember-1.1": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "minimal"
+      ]
+    },
+    "meta/muse-glimmer-1.5": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "meta/muse-glimmer-1.5:tee": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
     "meta/muse-glimmer-30b": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "meta/muse-glimmer-30b:batch": {
       "mandatory": true,
       "supported_efforts": [
         "xhigh",
@@ -558,16 +912,6 @@
         "minimal"
       ]
     },
-    "meta/muse-spark-1.2-contributor": {
-      "mandatory": true,
-      "supported_efforts": [
-        "xhigh",
-        "high",
-        "medium",
-        "low",
-        "minimal"
-      ]
-    },
     "meta/muse-spark-1.3": {
       "mandatory": true,
       "supported_efforts": [
@@ -579,7 +923,16 @@
         "minimal"
       ]
     },
-    "meta/muse-spark-1.3-contributor": {
+    "meta/muse-spark-open": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "meta/muse-wonder": {
       "mandatory": true,
       "supported_efforts": [
         "max",
@@ -590,17 +943,47 @@
         "minimal"
       ]
     },
-    "minimax/minimax-m2": {
-      "mandatory": true
-    },
-    "minimax/minimax-m2.1": {
-      "mandatory": true
-    },
     "minimax/minimax-m2.5": {
       "mandatory": true
     },
     "minimax/minimax-m2.7": {
       "mandatory": true
+    },
+    "minimax/minimax-m3.1-flash": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "minimax/minimax-m4": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "mistralai/mistral-5-flash": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "low"
+      ]
+    },
+    "mistralai/mistral-5-nano": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "low"
+      ]
     },
     "mistralai/mistral-large-4-0": {
       "supported_efforts": [
@@ -632,9 +1015,6 @@
         "none"
       ]
     },
-    "moonshotai/kimi-k2-thinking": {
-      "mandatory": true
-    },
     "moonshotai/kimi-k2.7-code": {
       "mandatory": true
     },
@@ -642,6 +1022,41 @@
       "supported_efforts": [
         "max",
         "high",
+        "low",
+        "none"
+      ]
+    },
+    "moonshotai/kimi-k3.1-pro": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "moonshotai/kimi-k3.1-pro:batch": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "moonshotai/kimi-k3.1-pro:tee": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "moonshotai/kimi-k3.2-flash": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
         "low"
       ]
     },
@@ -649,45 +1064,29 @@
       "supported_efforts": [
         "max",
         "high",
-        "low"
-      ]
-    },
-    "nex-agi/nex-n2.5-mini": {
-      "supported_efforts": [
-        "high",
-        "medium",
-        "none"
-      ]
-    },
-    "nex-agi/nex-n2.5-pro": {
-      "supported_efforts": [
-        "high",
-        "medium",
+        "low",
         "none"
       ]
     },
     "nvidia/nemotron-3-super-120b-a12b": {
       "supported_efforts": [
         "medium",
-        "low"
-      ]
-    },
-    "nvidia/nemotron-3-super-120b-a12b:free": {
-      "supported_efforts": [
-        "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "nvidia/nemotron-3-ultra-550b-a55b": {
       "supported_efforts": [
         "high",
-        "medium"
+        "medium",
+        "none"
       ]
     },
     "nvidia/nemotron-3-ultra-550b-a55b:free": {
       "supported_efforts": [
         "high",
-        "medium"
+        "medium",
+        "none"
       ]
     },
     "openai/gpt-5": {
@@ -699,22 +1098,7 @@
         "minimal"
       ]
     },
-    "openai/gpt-5-image": {
-      "mandatory": true
-    },
-    "openai/gpt-5-image-mini": {
-      "mandatory": true
-    },
     "openai/gpt-5-mini": {
-      "mandatory": true,
-      "supported_efforts": [
-        "high",
-        "medium",
-        "low",
-        "minimal"
-      ]
-    },
-    "openai/gpt-5-mini:batch": {
       "mandatory": true,
       "supported_efforts": [
         "high",
@@ -730,27 +1114,6 @@
         "medium",
         "low",
         "minimal"
-      ]
-    },
-    "openai/gpt-5-nano:batch": {
-      "mandatory": true,
-      "supported_efforts": [
-        "high",
-        "medium",
-        "low",
-        "minimal"
-      ]
-    },
-    "openai/gpt-5-pro": {
-      "mandatory": true,
-      "supported_efforts": [
-        "high"
-      ]
-    },
-    "openai/gpt-5-pro:batch": {
-      "mandatory": true,
-      "supported_efforts": [
-        "high"
       ]
     },
     "openai/gpt-5.1": {
@@ -779,6 +1142,7 @@
       ]
     },
     "openai/gpt-5.1-codex-mini": {
+      "mandatory": true,
       "supported_efforts": [
         "high",
         "medium",
@@ -958,6 +1322,16 @@
         "none"
       ]
     },
+    "openai/gpt-5.6-cyber": {
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "none"
+      ]
+    },
     "openai/gpt-5.6-luna": {
       "supported_efforts": [
         "max",
@@ -1076,15 +1450,6 @@
         "medium",
         "low",
         "none"
-      ]
-    },
-    "openai/gpt-5:batch": {
-      "mandatory": true,
-      "supported_efforts": [
-        "high",
-        "medium",
-        "low",
-        "minimal"
       ]
     },
     "openai/gpt-6-astra": {
@@ -1247,6 +1612,146 @@
         "low"
       ]
     },
+    "openai/gpt-6.1-terra": {
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "none"
+      ]
+    },
+    "openai/gpt-6.1-terra-pro": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "openai/gpt-6.1-terra-pro:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "openai/gpt-6.1-terra:batch": {
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "none"
+      ]
+    },
+    "openai/gpt-6.2-astra": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "openai/gpt-6.2-astra-pro": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "openai/gpt-6.2-astra-pro:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "openai/gpt-6.2-astra:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "openai/gpt-6.2-sol": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "openai/gpt-6.2-sol-pro": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "openai/gpt-6.2-sol-pro:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "openai/gpt-6.2-sol:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "openai/gpt-6.3-astra": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "openai/gpt-6.3-astra:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
     "openai/gpt-oss-120b": {
       "mandatory": true,
       "supported_efforts": [
@@ -1256,6 +1761,14 @@
       ]
     },
     "openai/gpt-oss-120b:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "openai/gpt-oss-120b:tee": {
       "mandatory": true,
       "supported_efforts": [
         "high",
@@ -1282,16 +1795,26 @@
     "openai/gpt-oss-safeguard-20b": {
       "mandatory": true
     },
-    "openai/o3-mini-high": {
-      "mandatory": true,
+    "particle-ai/particle-1": {
       "supported_efforts": [
-        "high"
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "minimal",
+        "none"
       ]
     },
-    "openai/o4-mini-high": {
-      "mandatory": true,
+    "particle-ai/particle-1:free": {
       "supported_efforts": [
-        "high"
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "minimal",
+        "none"
       ]
     },
     "perceptron/perceptron-mk1.5": {
@@ -1303,23 +1826,37 @@
         "none"
       ]
     },
+    "perplexity/sonar-deep-research": {
+      "mandatory": true
+    },
     "perplexity/sonar-pro-search": {
       "mandatory": true
+    },
+    "perplexity/sonar-reasoning-pro": {
+      "mandatory": true
+    },
+    "prime-intellect/intellect-4": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "low"
+      ]
+    },
+    "prime-intellect/intellect-4:free": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "low"
+      ]
     },
     "prism-ml/ternary-bonsai-2-27b": {
       "supported_efforts": [
         "xhigh",
-        "medium"
+        "medium",
+        "none"
       ]
-    },
-    "qwen/qwen3-235b-a22b-thinking-2507": {
-      "mandatory": true
-    },
-    "qwen/qwen3-next-80b-a3b-thinking": {
-      "mandatory": true
-    },
-    "qwen/qwen3-vl-30b-a3b-thinking": {
-      "mandatory": true
     },
     "qwen/qwen3.8-2.4t-a95b": {
       "mandatory": true,
@@ -1333,10 +1870,37 @@
       "supported_efforts": [
         "xhigh",
         "medium",
-        "low"
+        "low",
+        "none"
+      ]
+    },
+    "qwen/qwen3.8-27b:batch": {
+      "supported_efforts": [
+        "xhigh",
+        "medium",
+        "low",
+        "none"
+      ]
+    },
+    "qwen/qwen3.8-27b:tee": {
+      "supported_efforts": [
+        "xhigh",
+        "medium",
+        "low",
+        "none"
       ]
     },
     "qwen/qwen3.8-max-0902": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "minimal"
+      ]
+    },
+    "qwen/qwen3.8-max-0902:batch": {
       "mandatory": true,
       "supported_efforts": [
         "xhigh",
@@ -1354,6 +1918,59 @@
         "medium",
         "low",
         "minimal"
+      ]
+    },
+    "qwen/qwen4-35b-a3b": {
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "qwen/qwen4-35b-a3b:batch": {
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "qwen/qwen4-35b-a3b:tee": {
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "qwen/qwen4-max": {
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "radixark/daisyrose-27b": {
+      "supported_efforts": [
+        "xhigh",
+        "medium",
+        "low",
+        "none"
+      ]
+    },
+    "recursive/flint-v1.1:free": {
+      "mandatory": true
+    },
+    "reflection/beam-1.0-501b-a23b": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low"
       ]
     },
     "rekaai/reka-flash-3": {
@@ -1389,9 +2006,6 @@
         "none"
       ]
     },
-    "stepfun/step-3.5-flash": {
-      "mandatory": true
-    },
     "stepfun/step-3.7-flash": {
       "mandatory": true,
       "supported_efforts": [
@@ -1400,32 +2014,43 @@
         "low"
       ]
     },
-    "stepfun/step-5-preview": {
+    "stepfun/step-5": {
       "mandatory": true,
       "supported_efforts": [
+        "max",
+        "xhigh",
         "high",
         "medium",
         "low"
       ]
     },
-    "tencent/hy3": {
+    "subquadratic/subq-savant-1.5": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "minimal"
+      ]
+    },
+    "tencent/hy4": {
       "supported_efforts": [
         "high",
         "low",
         "none"
       ]
     },
-    "tencent/hy3-preview": {
+    "tencent/hy4.1-flash": {
       "supported_efforts": [
         "high",
-        "low",
         "none"
       ]
     },
-    "tencent/hy4-preview": {
+    "tencent/hy4.1-flash:tee": {
       "supported_efforts": [
         "high",
-        "low",
         "none"
       ]
     },
@@ -1439,7 +2064,7 @@
         "none"
       ]
     },
-    "thinkingmachines/inkling-small": {
+    "thinkingmachines/inkling-2-mini": {
       "supported_efforts": [
         "max",
         "high",
@@ -1449,7 +2074,7 @@
         "none"
       ]
     },
-    "thinkingmachines/inkling-small:free": {
+    "thinkingmachines/inkling-2-mini:tee": {
       "supported_efforts": [
         "max",
         "high",
@@ -1459,7 +2084,27 @@
         "none"
       ]
     },
-    "thinkingmachines/inkling:free": {
+    "thinkingmachines/inkling-2-small": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "medium",
+        "low",
+        "minimal"
+      ]
+    },
+    "thinkingmachines/inkling-2-small:tee": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "medium",
+        "low",
+        "minimal"
+      ]
+    },
+    "thinkingmachines/inkling-small:batch": {
       "supported_efforts": [
         "max",
         "high",
@@ -1469,7 +2114,10 @@
         "none"
       ]
     },
-    "upstage/solar-mini4": {
+    "tngtech/deepseek-r1t2-chimera": {
+      "mandatory": true
+    },
+    "upstage/solar-mini-4-5": {
       "supported_efforts": [
         "max",
         "xhigh",
@@ -1480,8 +2128,10 @@
         "none"
       ]
     },
-    "upstage/solar-pro-3": {
+    "upstage/solar-pro-4-contributor": {
       "supported_efforts": [
+        "max",
+        "xhigh",
         "high",
         "medium",
         "low",
@@ -1542,6 +2192,15 @@
         "low"
       ]
     },
+    "x-ai/grok-4.6:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
     "x-ai/grok-4.7": {
       "mandatory": true,
       "supported_efforts": [
@@ -1551,13 +2210,20 @@
         "low"
       ]
     },
-    "x-ai/grok-build-0.1": {
-      "mandatory": true
+    "x-ai/grok-4.7:batch": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low"
+      ]
     },
     "z-ai/glm-5.2": {
       "supported_efforts": [
         "xhigh",
-        "high"
+        "high",
+        "none"
       ]
     },
     "z-ai/glm-5.3": {
@@ -1584,7 +2250,23 @@
         "low"
       ]
     },
+    "z-ai/glm-5.3-flash:tee": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "low"
+      ]
+    },
     "z-ai/glm-5.3-flashx": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "low"
+      ]
+    },
+    "z-ai/glm-5.3-flashx-legal": {
       "mandatory": true,
       "supported_efforts": [
         "max",
@@ -1608,6 +2290,30 @@
         "low"
       ]
     },
+    "z-ai/glm-5.3:free": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "low"
+      ]
+    },
+    "z-ai/glm-5.3:tee": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "low"
+      ]
+    },
+    "z-ai/glm-5.4": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "low"
+      ]
+    },
     "~anthropic/claude-fable-latest": {
       "mandatory": true,
       "supported_efforts": [
@@ -1624,7 +2330,8 @@
         "xhigh",
         "high",
         "medium",
-        "low"
+        "low",
+        "none"
       ]
     },
     "~anthropic/claude-opus-latest": {
@@ -1651,26 +2358,66 @@
       "supported_efforts": [
         "max",
         "high",
-        "low"
+        "low",
+        "none"
+      ]
+    },
+    "~deepseek/deepseek-flash-latest:tee": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
       ]
     },
     "~deepseek/deepseek-pro-latest": {
       "supported_efforts": [
         "max",
         "high",
-        "low"
+        "low",
+        "none"
       ]
     },
     "~deepseek/deepseek-v4-flash-latest": {
       "supported_efforts": [
         "max",
         "high",
+        "low",
+        "none"
+      ]
+    },
+    "~google/gemini-carbon-latest": {
+      "mandatory": true,
+      "supported_efforts": [
+        "high",
+        "medium",
         "low"
       ]
     },
     "~google/gemini-flash-latest": {
       "mandatory": true,
       "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "minimal"
+      ]
+    },
+    "~google/gemini-helium-latest": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
+        "high",
+        "medium",
+        "low",
+        "minimal"
+      ]
+    },
+    "~google/gemini-neon-latest": {
+      "mandatory": true,
+      "supported_efforts": [
+        "xhigh",
         "high",
         "medium",
         "low"
@@ -1688,7 +2435,24 @@
       "supported_efforts": [
         "max",
         "high",
-        "low"
+        "low",
+        "none"
+      ]
+    },
+    "~moonshotai/kimi-pro-latest": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
+      ]
+    },
+    "~moonshotai/kimi-pro-latest:tee": {
+      "supported_efforts": [
+        "max",
+        "high",
+        "low",
+        "none"
       ]
     },
     "~openai/gpt-astra-latest": {
@@ -1740,6 +2504,9 @@
         "none"
       ]
     },
+    "~recursive/flint-latest:free": {
+      "mandatory": true
+    },
     "~x-ai/grok-latest": {
       "mandatory": true,
       "supported_efforts": [
@@ -1757,7 +2524,31 @@
         "low"
       ]
     },
+    "~z-ai/glm-flash-latest:tee": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "low"
+      ]
+    },
     "~z-ai/glm-latest": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "low"
+      ]
+    },
+    "~z-ai/glm-latest:free": {
+      "mandatory": true,
+      "supported_efforts": [
+        "max",
+        "high",
+        "low"
+      ]
+    },
+    "~z-ai/glm-latest:tee": {
       "mandatory": true,
       "supported_efforts": [
         "max",
