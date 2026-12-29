@@ -13,15 +13,17 @@ type serveRuntime struct {
 	pending map[string]chan protocol.Message
 	bus     map[string][]func(map[string]any)
 	onHost  func(name string, args map[string]any) map[string]any
+	tools   map[string]ToolDef
 }
 
-var runtime = &serveRuntime{pending: map[string]chan protocol.Message{}, bus: map[string][]func(map[string]any){}}
+var runtime = &serveRuntime{pending: map[string]chan protocol.Message{}, bus: map[string][]func(map[string]any){}, tools: map[string]ToolDef{}}
 
 func resetRuntime() {
 	runtime.mu.Lock()
 	runtime.pending = map[string]chan protocol.Message{}
 	runtime.bus = map[string][]func(map[string]any){}
 	runtime.onHost = nil
+	runtime.tools = map[string]ToolDef{}
 	runtime.mu.Unlock()
 }
 

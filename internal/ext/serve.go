@@ -145,6 +145,7 @@ func serveRW(h Handler, in io.Reader, out io.Writer) error {
 			return err
 		}
 		byTool[t.Name] = t
+		rememberServeTool(t)
 		if err := protocol.WriteMessage(out, protocol.Message{
 			Type: protocol.TypeRegisterTool, Name: t.Name, Description: t.Description, Schema: t.Schema,
 			Exposure: t.Exposure, Namespace: t.Namespace, Aliases: t.Aliases,
@@ -260,7 +261,10 @@ func serveRW(h Handler, in io.Reader, out io.Writer) error {
 			name := m.Name
 			args := m.Args
 			callID := m.ToolCallID
-			t, ok := byTool[name]
+			t, ok := lookupServeTool(name)
+			if !ok {
+				t, ok = byTool[name]
+			}
 			go func() {
 				result := ToolResult{Text: "unknown tool: " + name, IsError: true}
 				if ok {

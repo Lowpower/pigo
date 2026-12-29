@@ -86,6 +86,10 @@ rules section. Omit both and the tool stays out of those sections.
 `ext.SetActiveTools(names)` sends `set_active_tools` to the host. Unknown names
 are ignored. Call it from a tool or a `session_start` handler.
 
+`ext.RegisterTool` sends `register_tool` after the handshake. The host adds
+that tool to the session. Use it with a pending namespace when the tools are
+not ready during startup.
+
 `ext.Notify`, `ext.Status`, `ext.UI`, and `ext.HostCall` send frames to the
 host. `UI` and `HostCall` wait for a result. Call them from a tool, command,
 shortcut, or event handler (not during handshake).
@@ -256,6 +260,30 @@ Session / runtime: `mode`, `getContextUsage`, `isIdle`, `hasPendingMessages`,
 `sendMessage` `deliverAs`: `steer` / `followUp` / `nextTurn`. `triggerTurn:false`
 must not insert between a tool call and its result (steering is drained after
 tools). Idle `steer` with `triggerTurn:true` starts a turn.
+
+Pending namespaces: `registerPendingNamespace`, `settlePendingNamespace`,
+`getPendingNamespaces`, `waitPendingNamespace`. Declare a namespace whose tools
+are still coming, for example a server that is still starting. Tools for that
+namespace are named `<namespace>__<tool>`. `registerPendingNamespace` takes
+`name` and optional `description`, `instructions`, and `aliases`. Declaring the
+same name again replaces the earlier declaration. `settlePendingNamespace`
+takes `name` and, on failure, `error`. After it settles, the namespace leaves
+the pending list. `getPendingNamespaces` returns the ones still pending.
+`waitPendingNamespace` waits until that name settles, a minute at most, and
+returns the failure reason when the namespace failed. Helpers:
+`ext.RegisterPendingNamespace`, `ext.SettlePendingNamespace`,
+`ext.GetPendingNamespaces`, and `ext.RegisterTool` for a tool registered after
+the handshake. Call them from a tool, command, shortcut, or event handler.
+
+```go
+_ = ext.RegisterPendingNamespace(ext.Namespace{Name: "lab", Description: "Lab tools"})
+_ = ext.RegisterTool(ext.ToolDef{
+    Name: "lab__run", Description: "run", Schema: map[string]any{"type": "object"},
+    Exposure: "codemode", Namespace: "lab",
+    Fn: func(context.Context, map[string]any) (string, bool) { return "ok", false },
+})
+_ = ext.SettlePendingNamespace("lab", nil)
+```
 
 Model registry: `model.list` / `model.getAll`, `model.getAvailable`,
 `model.getAllModels`, `model.getAllAvailable`, `model.getModelsOfType`,

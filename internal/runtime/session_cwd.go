@@ -86,6 +86,7 @@ func (e *Engine) ActivateSession(opened *session.Manager, cwdOverride string) (b
 		}
 	}
 	e.AdoptSession(opened)
+	e.wakePendingWaiters()
 	e.finishSessionChange()
 	return true, nil
 }
