@@ -25,6 +25,12 @@ func (e *Engine) bindExtensionHooks() {
 		h.SetShutdownRequest(func() {
 			e.requestShutdown()
 		})
+		h.SetToolHook(func(info ext.ToolInfo) {
+			e.installLateExtTool(host, info)
+		})
+		h.SetCloseHook(func() {
+			e.dropHostPending(host, "extension exited")
+		})
 	}
 }
 

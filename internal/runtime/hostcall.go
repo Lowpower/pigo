@@ -355,6 +355,9 @@ func (e *Engine) HandleHostCall(h *ext.Host, name string, args map[string]any) m
 	if args == nil {
 		args = map[string]any{}
 	}
+	if res, ok := e.handlePendingCall(h, name, args); ok {
+		return res
+	}
 	switch name {
 	case "events.on":
 		h.SubscribeBus(argString(args, "event"))

@@ -188,6 +188,12 @@ type Engine struct {
 
 	mcp   *mcp.Manager
 	mcpMu sync.RWMutex
+	// pendingNS holds namespaces whose tools are still coming, for this session.
+	pendingMu      sync.Mutex
+	pendingNS      map[string]*pendingEntry
+	pendingLast    map[string]pendingOutcome
+	pendingEpoch   uint64
+	pendingEpochCh chan struct{}
 	// projectTrust is the startup decision. /trust reads it for session-only status.
 	projectTrust   ProjectTrustInfo
 	mcpNames       map[string]bool
@@ -1433,6 +1439,8 @@ func (e *Engine) Close() {
 	e.cancelCacheWarmer()
 	e.releaseSessionResources(e.sessionID())
 	e.closeMCP()
+	e.clearPendingNamespaces("engine closed")
+	e.wakePendingWaiters()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	_ = telemetry.Shutdown(ctx)
@@ -1924,6 +1932,7 @@ func (e *Engine) NewSession(parent string) bool {
 	e.mu.Lock()
 	e.pendingTools = nil
 	e.mu.Unlock()
+	e.wakePendingWaiters()
 	e.finishSessionChange()
 	e.releaseReplacedSession(oldID)
 	return true
@@ -2148,6 +2157,8 @@ func (e *Engine) reload(emitStart bool) error {
 	for _, h := range e.Hosts {
 		_ = h.Close()
 	}
+	e.clearPendingNamespaces("session reloaded")
+	e.wakePendingWaiters()
 	e.dropAllProviders()
 	e.Hosts = nil
 	e.bugExts = nil

@@ -122,6 +122,10 @@ type Host struct {
 	virtualHook     func(VirtualModelDef, bool)
 	activeToolsHook func([]string)
 	mcpHook         func(name string, args map[string]any)
+	toolHook        func(ToolInfo)
+	closeHook       func()
+	closeOnce       sync.Once
+	inited          bool
 	mcpServers      []MCPRegistration
 	busSubs         map[string]bool
 }
@@ -217,6 +221,7 @@ func (h *Host) readLoop(r *bufio.Reader, signalReady func(error)) {
 				delete(h.streamCh, id)
 			}
 			h.mu.Unlock()
+			h.notifyClosed()
 			if detail != "" {
 				signalReady(fmt.Errorf("ext %q: %s", h.name, detail))
 			} else {
@@ -235,16 +240,32 @@ func (h *Host) readLoop(r *bufio.Reader, signalReady func(error)) {
 				}
 				break
 			}
-			h.mu.Lock()
-			h.tools = append(h.tools, registeredTool{
+			info := registeredTool{
 				name: m.Name, description: m.Description, schema: m.Schema,
 				exposure: m.Exposure, namespace: m.Namespace, aliases: append([]string(nil), m.Aliases...),
 				annotations: m.Annotations, outputSchema: m.OutputSchema,
 				reachesTools:     append([]string(nil), m.ReachesTools...),
 				promptSnippet:    m.PromptSnippet,
 				promptGuidelines: append([]string(nil), m.PromptGuidelines...),
-			})
+			}
+			h.mu.Lock()
+			replaced := false
+			for i, existing := range h.tools {
+				if existing.name == info.name {
+					h.tools[i] = info
+					replaced = true
+					break
+				}
+			}
+			if !replaced {
+				h.tools = append(h.tools, info)
+			}
+			hook := h.toolHook
+			late := h.inited
 			h.mu.Unlock()
+			if late && hook != nil {
+				hook(info.info())
+			}
 		case protocol.TypeRegisterLoadout:
 			h.mu.Lock()
 			h.preparesLoadout = true
@@ -337,6 +358,9 @@ func (h *Host) readLoop(r *bufio.Reader, signalReady func(error)) {
 		case protocol.TypeGetFlag:
 			h.replyFlag(m.ID, m.Name)
 		case protocol.TypeInitialized:
+			h.mu.Lock()
+			h.inited = true
+			h.mu.Unlock()
 			signalReady(nil)
 		case protocol.TypeToolResult, protocol.TypeEventResult, protocol.TypeOAuthResult, protocol.TypeRefreshModelsResult, protocol.TypeHostEventResult, protocol.TypePrepareLoadoutResult, protocol.TypeRouteResult:
 			h.deliverPending(m)
@@ -626,6 +650,40 @@ func (h *Host) SetShutdownRequest(fn func()) {
 	h.mu.Unlock()
 }
 
+// SetToolHook is called for register_tool after initialization.
+func (h *Host) SetToolHook(fn func(ToolInfo)) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.toolHook = fn
+	h.mu.Unlock()
+}
+
+// SetCloseHook is called once when the extension process exits.
+func (h *Host) SetCloseHook(fn func()) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.closeHook = fn
+	h.mu.Unlock()
+}
+
+func (h *Host) notifyClosed() {
+	if h == nil {
+		return
+	}
+	h.closeOnce.Do(func() {
+		h.mu.Lock()
+		fn := h.closeHook
+		h.mu.Unlock()
+		if fn != nil {
+			fn()
+		}
+	})
+}
+
 // SubscribeBus records interest in an extension-bus event name.
 func (h *Host) SubscribeBus(event string) {
 	h.mu.Lock()
@@ -862,6 +920,7 @@ func (h *Host) Close() error {
 	h.mu.Lock()
 	h.closed = true
 	h.mu.Unlock()
+	h.notifyClosed()
 	return nil
 }
 
