@@ -18,6 +18,7 @@ import (
 	"github.com/Lowpower/pigo/internal/ai"
 	"github.com/Lowpower/pigo/internal/config"
 	"github.com/Lowpower/pigo/internal/ext"
+	"github.com/Lowpower/pigo/internal/session"
 	"github.com/Lowpower/pigo/internal/telemetry"
 	"github.com/Lowpower/pigo/internal/tools"
 )
@@ -445,6 +446,28 @@ func TestRuntimeHelperProcess(_ *testing.T) {
 				},
 			}},
 		})
+	case "session-life":
+		_ = ext.Serve(ext.Handler{
+			Name:   "session-life-ext",
+			Events: []string{"session_start", "resources_discover"},
+			OnEvent: func(event string, payload map[string]any) map[string]any {
+				if p := os.Getenv("PIGO_EXT_LOG"); p != "" {
+					f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+					if err == nil {
+						reason, _ := payload["reason"].(string)
+						_, _ = fmt.Fprintf(f, "%s %s\n", event, reason)
+						_ = f.Close()
+					}
+				}
+				if event == "session_start" {
+					_, _ = ext.HostCall("appendEntry", map[string]any{
+						"customType": "life",
+						"data":       map[string]any{"event": event},
+					})
+				}
+				return nil
+			},
+		})
 	}
 	os.Exit(0)
 }
@@ -871,5 +894,41 @@ func TestRunUserBashExtensionModes(t *testing.T) {
 				t.Fatalf("%+v", res)
 			}
 		})
+	}
+}
+
+func TestNewSessionDiscoversResourcesOnce(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "events.log")
+	h := spawnRuntimeExt(t, "session-life", nil, "PIGO_EXT_LOG="+logPath)
+	dir := t.TempDir()
+	cwd := t.TempDir()
+	sess := session.New(cwd, dir)
+	e := &Engine{
+		Hosts: []*ext.Host{h},
+		Opts:  Options{Cwd: cwd, AgentDir: dir, Session: sess},
+	}
+	e.bindExtensionHooks()
+	var events []map[string]any
+	e.SetOnSessionEvent(func(v any) {
+		if m, ok := v.(map[string]any); ok {
+			events = append(events, m)
+		}
+	})
+	if !e.NewSession("") {
+		t.Fatal("new session cancelled")
+	}
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.TrimSpace(string(raw))
+	if got != "session_start \nresources_discover startup" {
+		t.Fatalf("events=%q", got)
+	}
+	if len(events) != 1 || events[0]["type"] != "entry_appended" {
+		t.Fatalf("client events=%v", events)
+	}
+	if e.Opts.Session == nil || len(e.Opts.Session.Entries()) == 0 {
+		t.Fatal("session_start did not append")
 	}
 }

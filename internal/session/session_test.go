@@ -632,3 +632,22 @@ func TestReadLimitedLine(t *testing.T) {
 		t.Fatal("expected EOF")
 	}
 }
+
+func TestOpenAppendCustomEntryPersists(t *testing.T) {
+	m := flushedSession(t)
+	opened, err := Open(m.File())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ent, err := opened.AppendCustomEntry("note", map[string]any{"n": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(opened.File())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte(ent.ID)) || !bytes.Contains(raw, []byte(`"customType":"note"`)) {
+		t.Fatalf("opened session did not persist custom entry:\n%s", raw)
+	}
+}

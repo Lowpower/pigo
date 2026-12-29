@@ -300,7 +300,7 @@ func (m *Manager) persistEntry(e *Entry) error {
 	}
 	hasUser := false
 	for _, en := range m.entries {
-		if en != nil && en.role == "user" {
+		if entryRole(en) == "user" {
 			hasUser = true
 			break
 		}
