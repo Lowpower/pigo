@@ -151,8 +151,10 @@ type Engine struct {
 	toolEmit       func(agent.Event) bool
 	addedByCall    map[string][]string
 
-	onSessionEvent func(any)
-	uiHandler      uiHandlerFunc
+	onSessionEvent       func(any)
+	pendingSessionEvents []any
+	sessionEventMu       sync.Mutex
+	uiHandler            uiHandlerFunc
 
 	toolRunner tools.Runner
 	// scriptStore keeps codemode store()/load() values for this session.
@@ -807,14 +809,40 @@ func (e *Engine) applyProjectTrust(ctx context.Context) {
 }
 
 func (e *Engine) emitSession(v any) {
-	if e.onSessionEvent != nil {
-		e.onSessionEvent(v)
+	if e == nil {
+		return
 	}
+	e.sessionEventMu.Lock()
+	fn := e.onSessionEvent
+	if fn == nil {
+		e.pendingSessionEvents = append(e.pendingSessionEvents, v)
+		e.sessionEventMu.Unlock()
+		return
+	}
+	e.sessionEventMu.Unlock()
+	fn(v)
 }
 
 // SetOnSessionEvent registers a listener for session JSON events (TUI status).
 func (e *Engine) SetOnSessionEvent(fn func(any)) {
+	e.setSessionEventListener(fn)
+}
+
+func (e *Engine) setSessionEventListener(fn func(any)) {
+	if e == nil {
+		return
+	}
+	e.sessionEventMu.Lock()
 	e.onSessionEvent = fn
+	pending := e.pendingSessionEvents
+	e.pendingSessionEvents = nil
+	e.sessionEventMu.Unlock()
+	if fn == nil {
+		return
+	}
+	for _, v := range pending {
+		fn(v)
+	}
 }
 
 func (e *Engine) recordEntry(entry *session.Entry, err error) {
@@ -856,6 +884,8 @@ func (e *Engine) finishSessionChange() {
 		"sessionId": e.sessionID(),
 		"cwd":       e.Opts.Cwd,
 	})
+	e.extendResourcesFromExtensions(context.Background(), "startup")
+	e.rebuildSystemPrompt()
 }
 
 func hookCancelled(m map[string]any) bool {
@@ -2207,8 +2237,8 @@ func (e *Engine) reload(emitStart bool) error {
 			"cwd":       e.Opts.Cwd,
 			"reason":    "reload",
 		})
+		e.extendResourcesFromExtensions(ctx, "reload")
 	}
-	e.extendResourcesFromExtensions(ctx, "reload")
 	e.resetActiveToolsAfterReload(prevActive, prevRegistered, prevDefault)
 	e.rebuildSystemPrompt()
 	return loadErr
@@ -2623,7 +2653,9 @@ func (e *Engine) PrintJSON(ctx context.Context, out io.Writer, history []ai.Mess
 
 func (e *Engine) printJSON(ctx context.Context, out io.Writer, history []ai.Message, user string, images []ai.ImageContent, prepare bool) error {
 	enc := json.NewEncoder(out)
+	e.sessionEventMu.Lock()
 	write := e.onSessionEvent
+	e.sessionEventMu.Unlock()
 	if write == nil {
 		// The agent loop emits session entries from its own goroutine while
 		// this loop encodes events. Encoder.Encode is not concurrency-safe,
@@ -2634,9 +2666,11 @@ func (e *Engine) printJSON(ctx context.Context, out io.Writer, history []ai.Mess
 			defer mu.Unlock()
 			_ = enc.Encode(v)
 		}
+		e.sessionEventMu.Lock()
 		prev := e.onSessionEvent
-		e.onSessionEvent = write
-		defer func() { e.onSessionEvent = prev }()
+		e.sessionEventMu.Unlock()
+		e.setSessionEventListener(write)
+		defer e.setSessionEventListener(prev)
 	}
 	e.BeginUserRun()
 	e.retryAttempt = 0

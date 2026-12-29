@@ -115,6 +115,44 @@ func TestAppendEntryAndLabel(t *testing.T) {
 	}
 }
 
+func TestAppendEntryEmitsEntryAppended(t *testing.T) {
+	dir := t.TempDir()
+	sess := session.NewAt(dir, dir, dir)
+	e := &Engine{Opts: Options{Session: sess}}
+	var got []map[string]any
+	e.SetOnSessionEvent(func(v any) {
+		if m, ok := v.(map[string]any); ok {
+			got = append(got, m)
+		}
+	})
+	res := e.HandleHostCall(nil, "appendEntry", map[string]any{"customType": "card", "data": map[string]any{"n": 1}})
+	id, _ := res["id"].(string)
+	if id == "" {
+		t.Fatalf("appendEntry=%v", res)
+	}
+	if len(got) != 1 || got[0]["type"] != "entry_appended" {
+		t.Fatalf("events=%v", got)
+	}
+	entry, _ := got[0]["entry"].(*session.Entry)
+	if entry == nil || entry.ID != id {
+		t.Fatalf("entry=%#v", got[0]["entry"])
+	}
+}
+
+func TestSessionEventsBufferUntilListener(t *testing.T) {
+	e := &Engine{}
+	e.emitSession(map[string]any{"type": "entry_appended", "id": "early"})
+	var got []any
+	e.SetOnSessionEvent(func(v any) { got = append(got, v) })
+	if len(got) != 1 {
+		t.Fatalf("flushed=%v", got)
+	}
+	row, _ := got[0].(map[string]any)
+	if row["id"] != "early" {
+		t.Fatalf("event=%v", row)
+	}
+}
+
 func TestSetActiveToolsViaHostCall(t *testing.T) {
 	e := &Engine{Tools: tools.NewRegistry(
 		fnTool{name: "read", desc: "r", schema: objectSchema()},

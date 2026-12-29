@@ -4,8 +4,9 @@
 pigo --mode rpc
 ```
 
-JSONL on stdin/stdout. Startup writes nothing. Stdout carries command
-responses and events only.
+JSONL on stdin/stdout. After extensions finish `session_start`, stdout may
+carry those session events, including `entry_appended` for entries a handler
+appends. Later stdout carries command responses and events.
 
 Each request has a `type` (the command). Optional `id` is echoed on the
 response:

@@ -718,6 +718,7 @@ func (e *Engine) doAppendEntry(customType string, data any) map[string]any {
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
+	e.recordEntry(ent, nil)
 	return map[string]any{"id": ent.ID}
 }
 

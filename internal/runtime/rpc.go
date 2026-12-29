@@ -107,8 +107,8 @@ func (e *Engine) ServeRPC(ctx context.Context, in io.Reader, out io.Writer) erro
 		e.setUIHandler(nil)
 		closeUI()
 	}()
-	e.onSessionEvent = emit
-	defer func() { e.onSessionEvent = nil }()
+	e.setSessionEventListener(emit)
+	defer e.setSessionEventListener(nil)
 
 	reply := func(id any, command string, success bool, data any, errStr string) {
 		payload := map[string]any{"type": "response", "command": command, "success": success}

@@ -5,7 +5,8 @@ pigo --mode json -p "hello"
 ```
 
 Stdout is JSONL. The session header is written first (same object as the
-session file header), then agent events. RPC mode (`--mode rpc`) mixes the same
+session file header), then session events from extension `session_start`
+handlers, then agent events. RPC mode (`--mode rpc`) mixes the same
 agent/session event shapes onto stdout while a turn runs.
 
 | `type` | When |
@@ -18,7 +19,7 @@ agent/session event shapes onto stdout while a turn runs.
 | `queue_update` | Steering / follow-up queues changed (`steering` and `followUp` string arrays) |
 | `compaction_start` | Compaction began (`reason`: `manual`, `threshold`, `overflow`, …) |
 | `compaction_end` | Compaction finished (`reason`, `result`, `aborted`, `willRetry`; failure may add `errorMessage`) |
-| `entry_appended` | A session JSONL entry was written (`entry`) |
+| `entry_appended` | A session JSONL entry was written (`entry`), including entries appended by extensions |
 | `auto_retry_start` | Agent auto-retry backoff started (`attempt`, `maxAttempts`, `delayMs`, `errorMessage`) |
 | `auto_retry_end` | Auto-retry finished (`success`, `attempt`, `finalError`) |
 | `summarization_retry_scheduled` | Compaction/summary LLM call will retry (`attempt`, `maxAttempts`, `delayMs`, `errorMessage`) |
