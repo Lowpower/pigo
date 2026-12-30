@@ -38910,19 +38910,6 @@
     "qwen-token-plan": [
       {
         "provider": "qwen-token-plan",
-        "id": "MiniMax-M2.5",
-        "name": "MiniMax-M2.5",
-        "api": "openai-completions",
-        "cost": {},
-        "maxTokens": 32768,
-        "contextWindow": 196608,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
-      },
-      {
-        "provider": "qwen-token-plan",
         "id": "deepseek-v4-flash-0731",
         "name": "DeepSeek V4 Flash 0731",
         "api": "openai-completions",
@@ -38939,8 +38926,12 @@
           "max": "max",
           "medium": null,
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -38961,8 +38952,12 @@
           "max": "max",
           "medium": null,
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -38983,8 +38978,12 @@
           "max": "max",
           "medium": null,
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39006,8 +39005,12 @@
           "max": "max",
           "medium": null,
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39029,8 +39032,12 @@
           "max": "max",
           "medium": null,
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39052,22 +39059,13 @@
           "max": "max",
           "medium": null,
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
-      },
-      {
-        "provider": "qwen-token-plan",
-        "id": "glm-5",
-        "name": "GLM-5",
-        "api": "openai-completions",
-        "cost": {},
-        "maxTokens": 16384,
-        "contextWindow": 202752,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
       },
       {
         "provider": "qwen-token-plan",
@@ -39080,7 +39078,20 @@
         "reasoning": true,
         "input": [
           "text"
-        ]
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": null,
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
       },
       {
         "provider": "qwen-token-plan",
@@ -39102,6 +39113,11 @@
           "minimal": null,
           "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39124,6 +39140,11 @@
           "minimal": null,
           "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39148,22 +39169,12 @@
           "minimal": null,
           "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
-      },
-      {
-        "provider": "qwen-token-plan",
-        "id": "kimi-k2.5",
-        "name": "Kimi K2.5",
-        "api": "openai-completions",
-        "cost": {},
-        "maxTokens": 98304,
-        "contextWindow": 262144,
-        "reasoning": true,
-        "input": [
-          "text",
-          "image",
-          "video"
-        ]
       },
       {
         "provider": "qwen-token-plan",
@@ -39178,7 +39189,11 @@
           "text",
           "image",
           "video"
-        ]
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false
+        }
       },
       {
         "provider": "qwen-token-plan",
@@ -39193,7 +39208,11 @@
           "text",
           "image",
           "video"
-        ]
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false
+        }
       },
       {
         "provider": "qwen-token-plan",
@@ -39214,8 +39233,12 @@
           "max": "max",
           "medium": "medium",
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39231,7 +39254,12 @@
           "text",
           "image",
           "video"
-        ]
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
       },
       {
         "provider": "qwen-token-plan",
@@ -39246,7 +39274,12 @@
           "text",
           "image",
           "video"
-        ]
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
       },
       {
         "provider": "qwen-token-plan",
@@ -39259,7 +39292,12 @@
         "reasoning": true,
         "input": [
           "text"
-        ]
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
       },
       {
         "provider": "qwen-token-plan",
@@ -39274,7 +39312,12 @@
           "text",
           "image",
           "video"
-        ]
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
       },
       {
         "provider": "qwen-token-plan",
@@ -39296,8 +39339,12 @@
           "max": null,
           "medium": "medium",
           "minimal": null,
-          "off": null,
           "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39321,8 +39368,12 @@
           "max": null,
           "medium": "medium",
           "minimal": null,
-          "off": null,
           "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39347,6 +39398,11 @@
           "minimal": null,
           "off": "none",
           "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39372,25 +39428,17 @@
           "minimal": null,
           "off": "none",
           "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       }
     ],
     "qwen-token-plan-cn": [
       {
         "provider": "qwen-token-plan-cn",
-        "id": "MiniMax-M2.5",
-        "name": "MiniMax-M2.5",
-        "api": "openai-completions",
-        "cost": {},
-        "maxTokens": 32768,
-        "contextWindow": 196608,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
-      },
-      {
-        "provider": "qwen-token-plan-cn",
         "id": "deepseek-v4-flash-0731",
         "name": "DeepSeek V4 Flash 0731",
         "api": "openai-completions",
@@ -39407,8 +39455,12 @@
           "max": "max",
           "medium": null,
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39429,8 +39481,12 @@
           "max": "max",
           "medium": null,
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39451,8 +39507,12 @@
           "max": "max",
           "medium": null,
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39474,8 +39534,12 @@
           "max": "max",
           "medium": null,
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39497,8 +39561,12 @@
           "max": "max",
           "medium": null,
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39520,22 +39588,13 @@
           "max": "max",
           "medium": null,
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
-      },
-      {
-        "provider": "qwen-token-plan-cn",
-        "id": "glm-5",
-        "name": "GLM-5",
-        "api": "openai-completions",
-        "cost": {},
-        "maxTokens": 16384,
-        "contextWindow": 202752,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
       },
       {
         "provider": "qwen-token-plan-cn",
@@ -39548,7 +39607,20 @@
         "reasoning": true,
         "input": [
           "text"
-        ]
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": null,
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
       },
       {
         "provider": "qwen-token-plan-cn",
@@ -39570,6 +39642,11 @@
           "minimal": null,
           "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39592,6 +39669,11 @@
           "minimal": null,
           "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39616,22 +39698,12 @@
           "minimal": null,
           "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
-      },
-      {
-        "provider": "qwen-token-plan-cn",
-        "id": "kimi-k2.5",
-        "name": "Kimi K2.5",
-        "api": "openai-completions",
-        "cost": {},
-        "maxTokens": 98304,
-        "contextWindow": 262144,
-        "reasoning": true,
-        "input": [
-          "text",
-          "image",
-          "video"
-        ]
       },
       {
         "provider": "qwen-token-plan-cn",
@@ -39646,7 +39718,11 @@
           "text",
           "image",
           "video"
-        ]
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false
+        }
       },
       {
         "provider": "qwen-token-plan-cn",
@@ -39661,7 +39737,11 @@
           "text",
           "image",
           "video"
-        ]
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false
+        }
       },
       {
         "provider": "qwen-token-plan-cn",
@@ -39682,8 +39762,12 @@
           "max": "max",
           "medium": "medium",
           "minimal": null,
-          "off": null,
           "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39699,7 +39783,12 @@
           "text",
           "image",
           "video"
-        ]
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
       },
       {
         "provider": "qwen-token-plan-cn",
@@ -39714,7 +39803,12 @@
           "text",
           "image",
           "video"
-        ]
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
       },
       {
         "provider": "qwen-token-plan-cn",
@@ -39727,7 +39821,12 @@
         "reasoning": true,
         "input": [
           "text"
-        ]
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
       },
       {
         "provider": "qwen-token-plan-cn",
@@ -39742,7 +39841,12 @@
           "text",
           "image",
           "video"
-        ]
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
       },
       {
         "provider": "qwen-token-plan-cn",
@@ -39764,8 +39868,12 @@
           "max": null,
           "medium": "medium",
           "minimal": null,
-          "off": null,
           "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39789,8 +39897,12 @@
           "max": null,
           "medium": "medium",
           "minimal": null,
-          "off": null,
           "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39815,6 +39927,11 @@
           "minimal": null,
           "off": "none",
           "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       },
       {
@@ -39840,6 +39957,677 @@
           "minimal": null,
           "off": "none",
           "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      }
+    ],
+    "qwen-token-plan-individual": [
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "deepseek-v4-flash-0731",
+        "name": "DeepSeek V4 Flash 0731",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 384000,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": "low",
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "deepseek-v4-pro",
+        "name": "DeepSeek V4 Pro",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 384000,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": null,
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "deepseek-v4-pro-0813",
+        "name": "DeepSeek V4 Pro 0813",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 384000,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": "low",
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "deepseek-v4.1-flash",
+        "name": "DeepSeek V4.1 Flash",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 384000,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": "low",
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "deepseek-v4.1-flash-1017",
+        "name": "DeepSeek V4.1 Flash 1017",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 384000,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": "low",
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "glm-5.2",
+        "name": "GLM-5.2",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 131072,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": null,
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "off": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "glm-5.3",
+        "name": "GLM-5.3",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 131072,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": "low",
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "off": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "qwen3.6-flash",
+        "name": "Qwen3.6 Flash",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 65536,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video"
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "qwen3.7-max",
+        "name": "Qwen3.7 Max",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 131072,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "qwen3.7-plus",
+        "name": "Qwen3.7 Plus",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 65536,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video"
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "qwen3.8-flash",
+        "name": "Qwen3.8 Flash",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 131072,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video"
+        ],
+        "thinkingLevelMap": {
+          "high": null,
+          "low": "low",
+          "max": null,
+          "medium": "medium",
+          "minimal": null,
+          "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "qwen3.8-max",
+        "name": "Qwen3.8 Max",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 131072,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video",
+          "pdf"
+        ],
+        "thinkingLevelMap": {
+          "high": null,
+          "low": "low",
+          "max": null,
+          "medium": "medium",
+          "minimal": null,
+          "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual",
+        "id": "qwen4-max",
+        "name": "Qwen4 Max",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 262144,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video",
+          "pdf"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": "low",
+          "max": null,
+          "medium": null,
+          "minimal": null,
+          "off": "none",
+          "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      }
+    ],
+    "qwen-token-plan-individual-cn": [
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "deepseek-v4-flash-0731",
+        "name": "DeepSeek V4 Flash 0731",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 384000,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": "low",
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "deepseek-v4-pro",
+        "name": "DeepSeek V4 Pro",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 384000,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": null,
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "deepseek-v4-pro-0813",
+        "name": "DeepSeek V4 Pro 0813",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 384000,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": "low",
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "deepseek-v4.1-flash",
+        "name": "DeepSeek V4.1 Flash",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 384000,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": "low",
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "deepseek-v4.1-flash-1017",
+        "name": "DeepSeek V4.1 Flash 1017",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 384000,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": "low",
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "glm-5.2",
+        "name": "GLM-5.2",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 131072,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": null,
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "off": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "glm-5.3",
+        "name": "GLM-5.3",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 131072,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": "low",
+          "max": "max",
+          "medium": null,
+          "minimal": null,
+          "off": null,
+          "xhigh": null
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "qwen3.6-flash",
+        "name": "Qwen3.6 Flash",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 65536,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video"
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "qwen3.7-max",
+        "name": "Qwen3.7 Max",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 131072,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "qwen3.7-plus",
+        "name": "Qwen3.7 Plus",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 65536,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video"
+        ],
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsStore": false,
+          "thinkingTokenBudgetField": "thinking_budget"
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "qwen3.8-flash",
+        "name": "Qwen3.8 Flash",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 131072,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video"
+        ],
+        "thinkingLevelMap": {
+          "high": null,
+          "low": "low",
+          "max": null,
+          "medium": "medium",
+          "minimal": null,
+          "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "qwen3.8-max",
+        "name": "Qwen3.8 Max",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 131072,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video",
+          "pdf"
+        ],
+        "thinkingLevelMap": {
+          "high": null,
+          "low": "low",
+          "max": null,
+          "medium": "medium",
+          "minimal": null,
+          "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
+        }
+      },
+      {
+        "provider": "qwen-token-plan-individual-cn",
+        "id": "qwen4-max",
+        "name": "Qwen4 Max",
+        "api": "openai-completions",
+        "cost": {},
+        "maxTokens": 262144,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video",
+          "pdf"
+        ],
+        "thinkingLevelMap": {
+          "high": "high",
+          "low": "low",
+          "max": null,
+          "medium": null,
+          "minimal": null,
+          "off": "none",
+          "xhigh": "xhigh"
+        },
+        "compat": {
+          "thinkingFormat": "qwen",
+          "supportsReasoningEffort": true,
+          "supportsStore": false
         }
       }
     ],

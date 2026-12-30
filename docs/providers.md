@@ -26,6 +26,23 @@ xAI, Radius). See [auth.md](auth.md).
 
 `--api-key` injects a key for this process only.
 
+## Qwen Token Plan
+
+Four built-in ids share Chat Completions and keep regional endpoints apart:
+
+- `qwen-token-plan` and `qwen-token-plan-individual` use
+  `https://token-plan.maas.qwencloudapi.com/compatible-mode/v1`
+- `qwen-token-plan-cn` and `qwen-token-plan-individual-cn` use
+  `https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1`
+
+Each plan prefers its own environment variable and still accepts the older
+shared key for that region: `QWEN_TOKEN_PLAN_TEAM_API_KEY` then
+`QWEN_TOKEN_PLAN_API_KEY`, `QWEN_TOKEN_PLAN_TEAM_CN_API_KEY` then
+`QWEN_TOKEN_PLAN_CN_API_KEY`, `QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY` then
+`QWEN_TOKEN_PLAN_API_KEY`, and `QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY` then
+`QWEN_TOKEN_PLAN_CN_API_KEY`. A Team key does not authenticate Individual,
+and a China key does not authenticate the international endpoints.
+
 ## Azure
 
 The built-in provider id is `azure`. Responses deployments keep the wire API
