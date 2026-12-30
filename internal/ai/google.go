@@ -51,7 +51,7 @@ func (c *GoogleClient) genaiConfig() *genai.ClientConfig {
 }
 
 func (c *GoogleClient) clientConfig(opts Options) *genai.ClientConfig {
-	cfg := &genai.ClientConfig{HTTPClient: c.HTTPClient}
+	cfg := &genai.ClientConfig{HTTPClient: withGoogleSignatureClient(c.HTTPClient)}
 	httpOpts := genai.HTTPOptions{Headers: c.outboundHeaders(opts)}
 	if c.BaseURL != "" {
 		httpOpts.BaseURL = c.BaseURL

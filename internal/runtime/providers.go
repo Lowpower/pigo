@@ -468,6 +468,7 @@ func (e *Engine) gatedStream(fn ai.StreamFn) ai.StreamFn {
 	return func(ctx context.Context, req ai.Context, opts ai.Options) (*ai.EventStream, error) {
 		opts = e.withSamplingOpts(opts)
 		req = e.withToolTimeline(req, opts)
+		req = e.withMidConvoSystem(req, opts)
 		if cachewarm.IsRefresh(ctx) {
 			// A refresh asks for one token. That replaces the context clamp.
 			opts.MaxTokens = 1
@@ -489,6 +490,7 @@ func (e *Engine) gatedStream(fn ai.StreamFn) ai.StreamFn {
 			return nil, err
 		}
 		req = e.withToolTimeline(next, opts)
+		req = e.withMidConvoSystem(req, opts)
 		if e.hasEvent("before_provider_headers") {
 			res := e.DispatchEvent(ctx, "before_provider_headers", map[string]any{"headers": map[string]any{}})
 			opts.ExtraHeaders = stringMap(res["headers"])

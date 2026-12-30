@@ -95,6 +95,7 @@ func annotateBuiltin(m Model) Model {
 	m = annotateOpenCodeGoMiniMax(m)
 	m = dropAnthropicDisabledOff(m)
 	m = annotateMidConvoSystem(m)
+	m = annotateDeepSeekFlashSystem(m)
 	m = annotateClaudeMidConvoEffort(m)
 	return annotateAzureFoundryChat(fillOpus55ThinkingLevels(applyOpenRouterReasoning(m, true)))
 }
@@ -140,6 +141,19 @@ func annotateMidConvoSystem(m Model) Model {
 	if m.Provider == "anthropic" {
 		m.Compat.SupportsMidConvoToolChanges = true
 	}
+	return m
+}
+
+// annotateDeepSeekFlashSystem keeps later prompt updates in place.
+// deepseek-v4-pro moves those messages into the leading prompt, so it stays off.
+func annotateDeepSeekFlashSystem(m Model) Model {
+	if m.Provider != "deepseek" || m.ID != "deepseek-flash" {
+		return m
+	}
+	if m.Compat == nil {
+		m.Compat = &Compat{}
+	}
+	m.Compat.SupportsMidConvoSystemMessages = true
 	return m
 }
 
