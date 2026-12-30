@@ -13,16 +13,22 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/Lowpower/pigo/internal/config"
 	"github.com/Lowpower/pigo/internal/version"
 )
 
-const selfUpdateRepo = "Lowpower/pigo"
+const (
+	selfUpdateRepo        = "Lowpower/pigo"
+	selfUpdatePackageName = "pigo"
+	selfUpdateCommandEnv  = "PIGO_SELF_UPDATE_COMMAND"
+)
 
 var (
 	selfUpdateAPI  = "https://api.github.com/repos/" + selfUpdateRepo + "/releases/latest"
@@ -37,17 +43,110 @@ type githubRelease struct {
 	} `json:"assets"`
 }
 
-func runSelfUpdate(ctx context.Context, dest string, force bool) error {
-	if dest == "" {
-		exe, err := os.Executable()
-		if err != nil {
-			return fmt.Errorf("locate pigo binary: %w", err)
-		}
-		dest = exe
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, selfUpdateAPI, nil)
+func runPigoSelfUpdate(ctx context.Context, force bool) error {
+	argv, err := configuredSelfUpdateArgv()
 	if err != nil {
 		return err
+	}
+	if len(argv) > 0 {
+		return runConfiguredSelfUpdate(ctx, argv, force)
+	}
+	return runSelfUpdate(ctx, "", force)
+}
+
+func configuredSelfUpdateArgv() ([]string, error) {
+	cfg, err := config.Load(config.DefaultConfigDir())
+	if err != nil {
+		return nil, err
+	}
+	return resolveSelfUpdateArgv(os.Getenv(selfUpdateCommandEnv), cfg.SelfUpdateCommand), nil
+}
+
+func resolveSelfUpdateArgv(env string, setting []string) []string {
+	if fields := strings.Fields(env); len(fields) > 0 {
+		return fields
+	}
+	if len(setting) > 0 {
+		return append([]string(nil), setting...)
+	}
+	return nil
+}
+
+func fillSelfUpdatePlaceholders(argv []string, ver string) []string {
+	out := make([]string, len(argv))
+	installSpec := selfUpdatePackageName + "@" + ver
+	for i, arg := range argv {
+		arg = strings.ReplaceAll(arg, "{packageName}", selfUpdatePackageName)
+		arg = strings.ReplaceAll(arg, "{version}", ver)
+		arg = strings.ReplaceAll(arg, "{installSpec}", installSpec)
+		out[i] = arg
+	}
+	return out
+}
+
+func runConfiguredSelfUpdate(ctx context.Context, argv []string, force bool) error {
+	rel, _, err := fetchLatestRelease(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := releaseVersion(rel)
+	if err != nil {
+		return err
+	}
+	if !force && sameRelease(version.Version, tag) {
+		fmt.Fprintf(os.Stderr, "pigo is already at %s\n", tag)
+		return nil
+	}
+	filled := fillSelfUpdatePlaceholders(argv, tag)
+	if err := runSelfUpdateCommand(ctx, filled); err != nil {
+		return err
+	}
+	installed := readPigoVersionOnPath()
+	if installed == tag {
+		fmt.Printf("Updated pigo from %s to %s\n", version.Version, tag)
+		return nil
+	}
+	reported := installed
+	if reported == "" {
+		reported = "no version"
+	}
+	fmt.Fprintf(os.Stderr, "Ran %s, but pigo --version reports %s, not %s.\n", strings.Join(filled, " "), reported, tag)
+	return nil
+}
+
+func runSelfUpdateCommand(ctx context.Context, argv []string) error {
+	if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
+		return fmt.Errorf("self-update command is empty")
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s: %w", strings.Join(argv, " "), err)
+	}
+	return nil
+}
+
+func readPigoVersionOnPath() string {
+	out, err := exec.Command("pigo", "--version").Output()
+	if err != nil {
+		return ""
+	}
+	return parsePigoVersion(string(out))
+}
+
+func parsePigoVersion(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.TrimPrefix(s, "pigo ")
+	return strings.TrimPrefix(strings.TrimSpace(s), "v")
+}
+
+func fetchLatestRelease(ctx context.Context) (githubRelease, *http.Client, error) {
+	var rel githubRelease
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, selfUpdateAPI, nil)
+	if err != nil {
+		return rel, nil, err
 	}
 	req.Header.Set("accept", "application/vnd.github+json")
 	req.Header.Set("user-agent", "pigo")
@@ -57,20 +156,42 @@ func runSelfUpdate(ctx context.Context, dest string, force bool) error {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return rel, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return fmt.Errorf("pigo cannot self-update this installation: github %d %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return rel, nil, fmt.Errorf("pigo cannot self-update this installation: github %d %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	var rel githubRelease
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return fmt.Errorf("decode release: %w", err)
+		return rel, nil, fmt.Errorf("decode release: %w", err)
 	}
+	return rel, client, nil
+}
+
+func releaseVersion(rel githubRelease) (string, error) {
 	tag := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
 	if tag == "" {
-		return fmt.Errorf("pigo cannot self-update this installation: missing release tag")
+		return "", fmt.Errorf("pigo cannot self-update this installation: missing release tag")
+	}
+	return tag, nil
+}
+
+func runSelfUpdate(ctx context.Context, dest string, force bool) error {
+	if dest == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return fmt.Errorf("locate pigo binary: %w", err)
+		}
+		dest = exe
+	}
+	rel, client, err := fetchLatestRelease(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := releaseVersion(rel)
+	if err != nil {
+		return err
 	}
 	if !force && sameRelease(version.Version, tag) {
 		fmt.Fprintf(os.Stderr, "pigo is already at %s\n", tag)

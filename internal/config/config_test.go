@@ -503,6 +503,33 @@ func TestLoadAndSaveExternalEditor(t *testing.T) {
 	}
 }
 
+func TestLoadAndSaveSelfUpdateCommand(t *testing.T) {
+	dir := t.TempDir()
+	raw := `{"selfUpdateCommand":["mise","use","-g","pigo@{version}"]}`
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PIGO_SELF_UPDATE_COMMAND", "ignored because Load does not apply this env")
+	cfg, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(cfg.SelfUpdateCommand, " ") != "mise use -g pigo@{version}" {
+		t.Fatalf("loaded %v", cfg.SelfUpdateCommand)
+	}
+	cfg.SelfUpdateCommand = []string{"nix", "profile", "upgrade", "pigo"}
+	if err := Save(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"selfUpdateCommand"`) || !strings.Contains(string(b), `"nix"`) {
+		t.Fatalf("saved: %s", b)
+	}
+}
+
 func TestChangelogSettings(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"lastChangelogVersion":"0.0.0","collapseChangelog":true,"enableInstallTelemetry":false}`), 0o644); err != nil {

@@ -11,6 +11,7 @@ Most names use the `PIGO_` prefix. Span export also reads standard
 | `PIGO_PROVIDER` / `PIGO_MODEL` / `PIGO_REASONING_LEVEL` | Settings overlays; also injected into bash |
 | `PIGO_SESSION_ID` / `PIGO_SESSION_FILE` | Injected into bash for the active session |
 | `PIGO_OFFLINE` | Skip network (also `--offline`) |
+| `PIGO_SELF_UPDATE_COMMAND` | Argv for `pigo update` to run instead of the built-in self-updater. Split on spaces. Wins over `selfUpdateCommand` |
 | `PIGO_TELEMETRY` | Override install ping **and** span export (`1`/`true`/`yes` or `0`/`false`/`no`) |
 | `PIGO_TELEMETRY_JSONL` | When truthy, write finished spans as JSONL to stderr |
 | `PIGO_INSTALL_TELEMETRY_URL` | Install-ping endpoint |

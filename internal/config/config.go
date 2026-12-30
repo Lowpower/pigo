@@ -94,12 +94,13 @@ type Config struct {
 	Transport                  string                `mapstructure:"transport"`
 	Warnings                   map[string]any        `mapstructure:"warnings"`
 
-	Packages   []PackageEntry `mapstructure:"-" json:"packages,omitempty"`
-	Extensions []string       `mapstructure:"-" json:"extensions,omitempty"`
-	Skills     []string       `mapstructure:"-" json:"skills,omitempty"`
-	Prompts    []string       `mapstructure:"-" json:"prompts,omitempty"`
-	Themes     []string       `mapstructure:"-" json:"themes,omitempty"`
-	NpmCommand []string       `mapstructure:"-" json:"npmCommand,omitempty"`
+	Packages          []PackageEntry `mapstructure:"-" json:"packages,omitempty"`
+	Extensions        []string       `mapstructure:"-" json:"extensions,omitempty"`
+	Skills            []string       `mapstructure:"-" json:"skills,omitempty"`
+	Prompts           []string       `mapstructure:"-" json:"prompts,omitempty"`
+	Themes            []string       `mapstructure:"-" json:"themes,omitempty"`
+	NpmCommand        []string       `mapstructure:"-" json:"npmCommand,omitempty"`
+	SelfUpdateCommand []string       `mapstructure:"-" json:"selfUpdateCommand,omitempty"`
 
 	Container ContainerSettings `mapstructure:"container"`
 }
@@ -801,6 +802,7 @@ func fillPackages(b []byte, cfg *Config) {
 		Prompts                    []string        `json:"prompts"`
 		Themes                     []string        `json:"themes"`
 		NpmCommand                 []string        `json:"npmCommand"`
+		SelfUpdateCommand          []string        `json:"selfUpdateCommand"`
 		DefaultTools               json.RawMessage `json:"defaultTools"`
 		EnabledModels              json.RawMessage `json:"enabledModels"`
 		Warnings                   map[string]any  `json:"warnings"`
@@ -819,6 +821,7 @@ func fillPackages(b []byte, cfg *Config) {
 	cfg.Prompts = extra.Prompts
 	cfg.Themes = extra.Themes
 	cfg.NpmCommand = extra.NpmCommand
+	cfg.SelfUpdateCommand = extra.SelfUpdateCommand
 	if extra.DefaultTools != nil {
 		var tools []string
 		if json.Unmarshal(extra.DefaultTools, &tools) == nil {
@@ -986,6 +989,9 @@ func mergeSaveMap(existing map[string]any, cfg Config) {
 	}
 	if cfg.NpmCommand != nil {
 		existing["npmCommand"] = cfg.NpmCommand
+	}
+	if cfg.SelfUpdateCommand != nil {
+		existing["selfUpdateCommand"] = cfg.SelfUpdateCommand
 	}
 	if cfg.ShellPath != "" {
 		existing["shellPath"] = cfg.ShellPath

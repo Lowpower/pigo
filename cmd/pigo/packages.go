@@ -215,7 +215,7 @@ func newUpdateCmd() *cobra.Command {
 				}
 			}
 			if wantSelf {
-				return runSelfUpdate(cmd.Context(), "", f.force)
+				return runPigoSelfUpdate(cmd.Context(), f.force)
 			}
 			return nil
 		},
@@ -229,6 +229,9 @@ func newUpdateCmd() *cobra.Command {
   pigo update --self          Same as update with no args
   pigo update --all           Packages then self-update
   pigo update <source>        Update one package
+
+Set PIGO_SELF_UPDATE_COMMAND or the global selfUpdateCommand setting to
+update pigo through a wrapper or package manager.
 `
 	return cmd
 }
