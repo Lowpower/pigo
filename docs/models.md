@@ -48,7 +48,10 @@ CI checks the committed snapshot: it parses, each matched provider is non-empty,
 and that provider's default model has a non-zero context window and max token
 cap. Price, input types, and effort `thinkingLevelMap` values are copied when
 models.dev has them. Image-generation and classifier models from that snapshot
-are left out. `compat` is not filled from this snapshot.
+are left out. `compat` is not filled from this snapshot, except the four
+Qwen Token Plan providers, which store `thinkingFormat`, store, reasoning
+effort, and `thinking_budget` from models.dev reasoning options. Refresh
+only those four catalogs with `go run ./internal/models/cataloggen -qwen`.
 
 Remote refresh asks for `types=chat,image,classifier`. A row with no `type` is
 a chat model. `image` and `classifier` are stored and omitted from
@@ -103,7 +106,7 @@ saved `models-store.json` list that still has `openrouter-images` and no
 `openrouter-chat-images` is migrated on load.
 
 `llama.cpp` and `radius` are not in the snapshot. `ant-ling`, `kimi-coding`,
-`qwen-token-plan-individual`, and `openai-codex` keep a single local placeholder.
+and `openai-codex` keep a single local placeholder.
 `kimi-coding` uses Chat Completions at `https://api.kimi.com/coding/v1`. A
 `models.json` `baseUrl` override must include `/v1`. Resumed sessions from the
 previous Anthropic shape do not reuse the prompt cache. See

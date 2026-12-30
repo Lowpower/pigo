@@ -10,23 +10,24 @@ import (
 // modelsDevAliases maps a pigo provider id to the models.dev provider id
 // when the two catalogs use different names.
 var modelsDevAliases = map[string]string{
-	"together":           "togetherai",
-	"fireworks":          "fireworks-ai",
-	"vercel-ai-gateway":  "vercel",
-	"qwen-token-plan":    "alibaba-token-plan",
-	"qwen-token-plan-cn": "alibaba-token-plan-cn",
-	"zai-coding-cn":      "zai-coding-plan",
+	"together":                      "togetherai",
+	"fireworks":                     "fireworks-ai",
+	"vercel-ai-gateway":             "vercel",
+	"qwen-token-plan":               "alibaba-token-plan",
+	"qwen-token-plan-cn":            "alibaba-token-plan-cn",
+	"qwen-token-plan-individual":    "alibaba-token-plan",
+	"qwen-token-plan-individual-cn": "alibaba-token-plan-cn",
+	"zai-coding-cn":                 "zai-coding-plan",
 }
 
 // modelsDevLocalOnly are registered providers that are not sourced from models.dev.
 var modelsDevLocalOnly = map[string]bool{
-	"ant-ling":                   true,
-	"kimi-coding":                true,
-	"qwen-token-plan-individual": true,
-	"openai-codex":               true,
-	"llama.cpp":                  true,
-	"radius":                     true,
-	"typesafe":                   true,
+	"ant-ling":     true,
+	"kimi-coding":  true,
+	"openai-codex": true,
+	"llama.cpp":    true,
+	"radius":       true,
+	"typesafe":     true,
 }
 
 // DevProviderID reports the models.dev provider id for a pigo provider.
@@ -50,11 +51,13 @@ type modelsDevModel struct {
 	Cost             *modelsDevCost          `json:"cost"`
 	Modalities       modelsDevModalities     `json:"modalities"`
 	Family           string                  `json:"family"`
+	Status           string                  `json:"status"`
 }
 
 type modelsDevReasonOption struct {
 	Type   string   `json:"type"`
 	Values []string `json:"values"`
+	Max    *float64 `json:"max"`
 }
 
 type modelsDevLimit struct {
