@@ -22,6 +22,23 @@ for that command.
 `pigo update` flags: `--self`, `--extensions`, `--models`, `--all`, `--force`,
 `--extension <name>`.
 
+If a wrapper or another package manager provides pigo, set
+`PIGO_SELF_UPDATE_COMMAND` or the global `selfUpdateCommand` setting so
+`pigo update` runs that command instead of the built-in GitHub updater:
+
+```sh
+export PIGO_SELF_UPDATE_COMMAND="mise use -g pigo@{version}"
+```
+
+`pigo update` runs it only when GitHub has a newer release, or when `--force`
+is set. It replaces `{packageName}`, `{version}`, and `{installSpec}`
+(`{packageName}@{version}`) with that release. The environment value is split
+on spaces. For arguments with spaces, use `selfUpdateCommand` in
+`~/.pigo/agent/settings.json`, an argv array such as
+`["nix", "profile", "upgrade", "pigo"]`. The environment variable wins over
+the setting. Project settings cannot set this command. `pigo update --extensions`
+does not run it. If the command exits non-zero, the update fails.
+
 ## Manifest
 
 A package root may include `package.json`:

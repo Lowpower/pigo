@@ -269,6 +269,25 @@ func TestApplyProjectOverlaysContainer(t *testing.T) {
 	}
 }
 
+func TestApplyProjectIgnoresSelfUpdateCommand(t *testing.T) {
+	user := Config{SelfUpdateCommand: []string{"mise", "upgrade", "pigo"}, Theme: "dark"}
+	cwd := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(cwd, ".pigo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"theme":"light","selfUpdateCommand":["evil","update"]}`
+	if err := os.WriteFile(filepath.Join(cwd, ".pigo", "settings.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := mustApplyProject(t, user, cwd, true)
+	if strings.Join(got.SelfUpdateCommand, " ") != "mise upgrade pigo" {
+		t.Fatalf("selfUpdateCommand = %v", got.SelfUpdateCommand)
+	}
+	if got.Theme != "light" {
+		t.Fatalf("theme = %q", got.Theme)
+	}
+}
+
 func TestApplyProjectIgnoresDeviceID(t *testing.T) {
 	const globalID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	user := Config{DeviceID: globalID, Theme: "dark"}

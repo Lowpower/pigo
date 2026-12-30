@@ -3,7 +3,7 @@
 Global file: `~/.pigo/agent/settings.json` (or `$PIGO_CODING_AGENT_DIR/settings.json`).
 
 Trusted projects may also read `cwd/.pigo/settings.json`. Project files cannot
-set `defaultProjectTrust`.
+set `defaultProjectTrust` or `selfUpdateCommand`.
 
 Viper loads the JSON file, then applies `PIGO_`-prefixed environment variables
 that match field names (`PIGO_PROVIDER`, `PIGO_MODEL`, …).
@@ -62,6 +62,7 @@ are saved. Unknown keys are kept.
 | `enableInstallTelemetry` / `enableAnalytics` / `trackingId` | Telemetry. `enableInstallTelemetry` (default true) also gates span export unless `PIGO_TELEMETRY` overrides |
 | `deviceId` | Stable installation UUID for Sign in with ChatGPT. Created on first use. Global file only, and omitted from bug reports |
 | `packages` / `extensions` / `skills` / `prompts` / `themes` / `npmCommand` | Resource lists. `extensions` also takes `-builtin:<name>` and `+builtin:<name>` for `llama.cpp`, `codemode`, `tool-search`, and `mcp` |
+| `selfUpdateCommand` | Argv array `pigo update` runs to update pigo itself. Placeholders: `{packageName}`, `{version}`, `{installSpec}`. `PIGO_SELF_UPDATE_COMMAND` takes precedence. Global file only |
 | `container.{image,mounts,env,network}` | Opt-in Docker isolation for built-in tools and `!` (see [tools.md](tools.md)). `network` default false (`--network=none`) |
 
 Related files in the agent dir:

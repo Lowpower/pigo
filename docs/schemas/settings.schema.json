@@ -528,6 +528,14 @@
         "type": "string"
       }
     },
+    "selfUpdateCommand": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      },
+      "description": "Command pigo update runs to update pigo itself, in argv form. Placeholders: {packageName}, {version}, {installSpec}. PIGO_SELF_UPDATE_COMMAND takes precedence. Global setting only."
+    },
     "container": {
       "type": "object",
       "description": "Opt-in Docker isolation for built-in tools.",
