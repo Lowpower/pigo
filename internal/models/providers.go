@@ -13,7 +13,7 @@ type extraProvider struct {
 // Offline fallback ids (one model each).
 // PrepareCatalog overlays the remote list when network is allowed.
 var extraProviders = []extraProvider{
-	{ID: "ant-ling", Name: "Ant Ling API key", DefaultAPI: "openai-completions", DefaultID: "Ring-2.6-1T", BaseURL: "https://api.ant-ling.com/v1", Env: []string{"ANT_LING_API_KEY"}},
+	{ID: "ant-ling", Name: "Ant Ling API key", DefaultAPI: "openai-completions", DefaultID: "Ling-3.1-flash", BaseURL: "https://api.ant-ling.com/v1", Env: []string{"ANT_LING_API_KEY"}},
 	{ID: "baseten", Name: "Baseten API key", DefaultAPI: "openai-completions", DefaultID: "zai-org/GLM-5.2", BaseURL: "https://inference.baseten.co/v1", Env: []string{"BASETEN_API_KEY"}},
 	{ID: "cerebras", Name: "Cerebras API key", DefaultAPI: "openai-completions", DefaultID: "gpt-oss-120b", BaseURL: "https://api.cerebras.ai/v1", Env: []string{"CEREBRAS_API_KEY"}},
 	{ID: "deepseek", Name: "DeepSeek API key", DefaultAPI: "openai-completions", DefaultID: "deepseek-v4-pro", BaseURL: "https://api.deepseek.com", Env: []string{"DEEPSEEK_API_KEY"}},

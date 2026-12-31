@@ -123,7 +123,7 @@ func TestOfflineDefaultIDs(t *testing.T) {
 	want := map[string]string{
 		"amazon-bedrock":                "us.anthropic.claude-opus-4-6-v1",
 		"anthropic":                     "claude-opus-5-5",
-		"ant-ling":                      "Ring-2.6-1T",
+		"ant-ling":                      "Ling-3.1-flash",
 		"azure":                         "gpt-5.4",
 		"baseten":                       "zai-org/GLM-5.2",
 		"cerebras":                      "gpt-oss-120b",
