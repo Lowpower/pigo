@@ -29,6 +29,7 @@ type ToolSpec struct {
 	Description  string
 	Schema       map[string]any
 	OutputSchema map[string]any
+	Annotations  map[string]any
 	Exposure     string
 	Namespace    string
 	Aliases      []string
@@ -277,6 +278,7 @@ func specsFromTools(srv Server, tools []*sdkmcp.Tool) []ToolSpec {
 			Description:  tool.Description,
 			Schema:       schema,
 			OutputSchema: schemaMap(tool.OutputSchema),
+			Annotations:  annotationsMap(tool.Annotations),
 			Exposure:     DeclaredExposure(srv.Config.ExposureFor(tool.Name), schema),
 			Namespace:    Namespace(srv.Name),
 			Aliases:      aliases,
@@ -290,6 +292,13 @@ func inputSchema(v any) map[string]any {
 		return m
 	}
 	return map[string]any{"type": "object"}
+}
+
+func annotationsMap(a *sdkmcp.ToolAnnotations) map[string]any {
+	if a == nil {
+		return nil
+	}
+	return schemaMap(a)
 }
 
 func schemaMap(v any) map[string]any {

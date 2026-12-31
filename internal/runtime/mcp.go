@@ -220,6 +220,7 @@ func (e *Engine) installMCPTools() {
 			Namespace:    spec.Namespace,
 			Aliases:      append([]string(nil), spec.Aliases...),
 			OutputSchema: spec.OutputSchema,
+			Annotations:  spec.Annotations,
 		}
 		e.Tools.Upsert(mcpRuntimeTool{mgr: e.mcp, spec: spec})
 	}
