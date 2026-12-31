@@ -161,4 +161,8 @@ func TestModelsDevProviderID(t *testing.T) {
 	if _, ok := DevProviderID("kimi-coding"); ok {
 		t.Fatal("kimi-coding is not on models.dev")
 	}
+	id, ok = DevProviderID("ant-ling")
+	if !ok || id != "bailing" {
+		t.Fatalf("ant-ling = %q ok=%v", id, ok)
+	}
 }

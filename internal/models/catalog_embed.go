@@ -49,8 +49,10 @@ func applyEmbeddedCatalog() error {
 		if !ok || len(list) == 0 {
 			continue
 		}
-		models := make([]Model, len(list))
-		copy(models, list)
+		prepared := make([]Model, len(list))
+		copy(prepared, list)
+		models := HideMiniMaxLegacyModels(id, prepared)
+		models = EnsureAntLingOfflineDefault(id, spec, models)
 		for i := range models {
 			models[i].Provider = id
 			if models[i].API == "" {
@@ -92,6 +94,8 @@ func annotateBuiltin(m Model) Model {
 		m.Compat.SupportsExplicitPromptCacheMode = true
 	}
 	m = annotateXiaomiThinking(m)
+	m = annotateAntLingThinking(m)
+	m = annotateMiniMaxEffort(m)
 	m = annotateOpenCodeGoMiniMax(m)
 	m = dropAnthropicDisabledOff(m)
 	m = annotateMidConvoSystem(m)
@@ -249,6 +253,104 @@ func cloneCost(in *Cost) *Cost {
 		out.Tiers = append([]CostTier(nil), in.Tiers...)
 	}
 	return &out
+}
+
+// hiddenMiniMaxModelIDs are the older MiniMax direct-provider rows pi keeps
+// off the builtin catalog. User models.json entries still overlay them.
+var hiddenMiniMaxModelIDs = map[string]struct{}{
+	"MiniMax-M2":             {},
+	"MiniMax-M2.1":           {},
+	"MiniMax-M2.5":           {},
+	"MiniMax-M2.5-highspeed": {},
+}
+
+// HideMiniMaxLegacyModels drops the hidden MiniMax ids from a builtin list.
+func HideMiniMaxLegacyModels(provider string, list []Model) []Model {
+	if provider != "minimax" && provider != "minimax-cn" {
+		return list
+	}
+	out := make([]Model, 0, len(list))
+	for _, m := range list {
+		if _, hidden := hiddenMiniMaxModelIDs[m.ID]; hidden {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// EnsureAntLingOfflineDefault keeps the current ant-ling DefaultID resolvable
+// when models.dev no longer lists it. Issue 573 owns switching that default.
+func EnsureAntLingOfflineDefault(provider string, spec ProviderSpec, list []Model) []Model {
+	if provider != "ant-ling" || spec.DefaultID == "" {
+		return list
+	}
+	for _, m := range list {
+		if m.ID == spec.DefaultID {
+			return list
+		}
+	}
+	reasoning := true
+	return append(list, Model{
+		Provider:      provider,
+		ID:            spec.DefaultID,
+		Name:          spec.DefaultID,
+		API:           spec.DefaultAPI,
+		ContextWindow: 262144,
+		MaxTokens:     32768,
+		Reasoning:     &reasoning,
+		Input:         []string{"text"},
+	})
+}
+
+// annotateMiniMaxEffort sends adaptive thinking with output_config.effort.
+// pi v1.10.0 stamps forceAdaptiveThinking on MiniMax rows that publish effort.
+func annotateMiniMaxEffort(m Model) Model {
+	if m.Provider != "minimax" && m.Provider != "minimax-cn" {
+		return m
+	}
+	if len(m.ThinkingLevelMap) == 0 {
+		return m
+	}
+	if m.Compat == nil {
+		m.Compat = &Compat{}
+	} else {
+		cloned := *m.Compat
+		m.Compat = &cloned
+	}
+	on := true
+	m.Compat.ForceAdaptiveThinking = &on
+	return m
+}
+
+// annotateAntLingThinking limits Ling models to off and high.
+// Thinking is toggled with thinking.type; reasoning_effort is ignored.
+func annotateAntLingThinking(m Model) Model {
+	if m.Provider != "ant-ling" {
+		return m
+	}
+	if m.Reasoning == nil || !*m.Reasoning {
+		return m
+	}
+	off, high := "off", "high"
+	m.ThinkingLevelMap = map[string]*string{
+		"off":     &off,
+		"minimal": nil,
+		"low":     nil,
+		"medium":  nil,
+		"high":    &high,
+		"xhigh":   nil,
+		"max":     nil,
+	}
+	if m.Compat == nil {
+		m.Compat = &Compat{}
+	} else {
+		cloned := *m.Compat
+		m.Compat = &cloned
+	}
+	m.Compat.ThinkingFormat = "deepseek"
+	m.Compat.SupportsReasoningEffort = false
+	return m
 }
 
 // annotateXiaomiThinking limits MiMo to the documented on/off toggle.

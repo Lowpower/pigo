@@ -20,6 +20,42 @@ const (
 	openCodeSessionHeaderName = "x-opencode-session"
 )
 
+// thinkingFormatFor resolves the completions thinking wire format.
+// Empty compat uses the Ant Ling host default. The old "ant-ling" value
+// remains a deprecated alias for "deepseek".
+func thinkingFormatFor(opts Options, c *models.Compat) string {
+	format := ""
+	if c != nil {
+		format = strings.ToLower(strings.TrimSpace(c.ThinkingFormat))
+	}
+	if format == "ant-ling" {
+		return "deepseek"
+	}
+	if format != "" {
+		return format
+	}
+	if antLingThinkingHost(opts) {
+		return "deepseek"
+	}
+	return ""
+}
+
+func antLingThinkingHost(opts Options) bool {
+	if strings.EqualFold(opts.Provider, "ant-ling") {
+		return true
+	}
+	base := ""
+	if m, ok := models.Lookup(opts.Provider, opts.Model); ok {
+		base = m.BaseURL
+	}
+	if base == "" {
+		if spec, ok := models.LookupProvider(opts.Provider); ok {
+			base = spec.BaseURL
+		}
+	}
+	return strings.Contains(strings.ToLower(base), "api.ant-ling.com")
+}
+
 func lookupCompat(opts Options) *models.Compat {
 	if opts.Provider == "" || opts.Model == "" {
 		return nil
@@ -313,10 +349,7 @@ func midConvoBetas(opts Options) []string {
 
 func applyThinkingFormat(req map[string]any, opts Options) {
 	c := lookupCompat(opts)
-	format := ""
-	if c != nil {
-		format = strings.ToLower(strings.TrimSpace(c.ThinkingFormat))
-	}
+	format := thinkingFormatFor(opts, c)
 	canonical, effort := resolvedThinking(opts)
 	on := thinkingOn(canonical)
 	switch format {
@@ -380,9 +413,13 @@ func applyThinkingFormat(req map[string]any, opts Options) {
 			req["reasoning"] = map[string]any{"effort": "none"}
 		}
 	case "ant-ling":
+		// Deprecated alias for deepseek. thinkingFormatFor already rewrites it,
+		// but a direct caller may still pass the old name through compat.
 		delete(req, "reasoning_effort")
-		if effort != "" {
-			req["reasoning"] = map[string]any{"effort": effort}
+		if on {
+			req["thinking"] = map[string]any{"type": "enabled"}
+		} else {
+			req["thinking"] = map[string]any{"type": "disabled"}
 		}
 	case "together":
 		delete(req, "reasoning_effort")
