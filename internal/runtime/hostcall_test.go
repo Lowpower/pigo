@@ -278,6 +278,10 @@ func TestGetAllToolsHelperProcess(_ *testing.T) {
 		Tools: []ext.ToolDef{
 			{
 				Name: "typed", Description: "typed tool", Schema: schema,
+				Exposure: "codemode", Namespace: "docs",
+				Annotations:      map[string]any{"readOnlyHint": true},
+				ReachesTools:     []string{"plain"},
+				PromptGuidelines: []string{"Use typed for structured checks."},
 				OutputSchema: map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -339,6 +343,140 @@ func TestGetAllToolsIncludesExtensionOutputSchema(t *testing.T) {
 	if _, ok := plain["outputSchema"]; ok {
 		t.Fatalf("plain should omit outputSchema: %#v", plain)
 	}
+}
+
+func TestGetAllToolsIncludesBuiltinMetadata(t *testing.T) {
+	e := &Engine{Tools: tools.NewBuiltins(tools.Options{Cwd: t.TempDir()})}
+	got := e.HandleHostCall(nil, "getAllTools", nil)
+	read := findHostTool(t, got, "read")
+	if read["exposure"] != "direct" {
+		t.Fatalf("read exposure=%v", read["exposure"])
+	}
+	guides, _ := read["promptGuidelines"].([]string)
+	if len(guides) != 1 || guides[0] != "Use read to examine files instead of cat or sed." {
+		t.Fatalf("read guidelines=%#v", read["promptGuidelines"])
+	}
+	info := sourceInfoOf(t, read)
+	if info["path"] != "builtin:read" || info["source"] != "builtin" {
+		t.Fatalf("read sourceInfo=%#v", info)
+	}
+	grep := findHostTool(t, got, "grep")
+	if _, ok := grep["promptGuidelines"]; ok {
+		t.Fatalf("grep should omit empty guidelines: %#v", grep)
+	}
+}
+
+func TestGetAllToolsIncludesExtensionMetadata(t *testing.T) {
+	h, err := ext.Spawn(context.Background(), "schema-ext",
+		[]string{os.Args[0], "-test.run=^TestGetAllToolsHelperProcess$"},
+		ext.Options{Env: []string{"PIGO_GETALLTOOLS_EXT=1"}})
+	if err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+	t.Cleanup(func() { _ = h.Close() })
+
+	var ts []tools.Tool
+	for _, info := range h.ToolInfos() {
+		ts = append(ts, wrapExt(h, info))
+	}
+	e := &Engine{Hosts: []*ext.Host{h}, Tools: tools.NewRegistry(ts...)}
+	typed := findHostTool(t, e.HandleHostCall(nil, "getAllTools", nil), "typed")
+	if typed["exposure"] != "codemode" || typed["namespace"] != "docs" {
+		t.Fatalf("typed metadata=%#v", typed)
+	}
+	ann, _ := typed["annotations"].(map[string]any)
+	if ann["readOnlyHint"] != true {
+		t.Fatalf("typed annotations=%#v", typed["annotations"])
+	}
+	reaches, _ := typed["reachesTools"].([]string)
+	if len(reaches) != 1 || reaches[0] != "plain" {
+		t.Fatalf("typed reachesTools=%#v", typed["reachesTools"])
+	}
+	guides, _ := typed["promptGuidelines"].([]string)
+	if len(guides) != 1 || guides[0] != "Use typed for structured checks." {
+		t.Fatalf("typed guidelines=%#v", typed["promptGuidelines"])
+	}
+	info := sourceInfoOf(t, typed)
+	if info["path"] != "schema-ext" {
+		t.Fatalf("typed sourceInfo=%#v", info)
+	}
+	plain := findHostTool(t, e.HandleHostCall(nil, "getAllTools", nil), "plain")
+	if _, ok := plain["namespace"]; ok {
+		t.Fatalf("plain should omit namespace: %#v", plain)
+	}
+	if _, ok := plain["annotations"]; ok {
+		t.Fatalf("plain should omit annotations: %#v", plain)
+	}
+	if _, ok := plain["reachesTools"]; ok {
+		t.Fatalf("plain should omit reachesTools: %#v", plain)
+	}
+}
+
+func TestGetAllToolsIncludesMCPMetadata(t *testing.T) {
+	srv := httptest.NewServer(outputSchemaMCPServer())
+	t.Cleanup(srv.Close)
+	mgr := mcp.New([]mcp.Server{{
+		Name:   "docs",
+		Config: mcp.Config{URL: srv.URL, Enabled: true, Exposure: "direct"},
+	}}, t.TempDir())
+	mgr.Start(context.Background())
+	t.Cleanup(mgr.Close)
+	waitServer(t, mgr, "docs")
+
+	off := false
+	e := &Engine{
+		mcp:   mgr,
+		Tools: tools.NewRegistry(),
+		Opts:  Options{Cwd: t.TempDir(), Config: config.Config{CompactionOn: &off}},
+	}
+	e.installMCPTools()
+
+	search := findHostTool(t, e.HandleHostCall(nil, "getAllTools", nil), "mcp__docs__search")
+	if search["exposure"] != "direct" || search["namespace"] != "mcp__docs" {
+		t.Fatalf("mcp metadata=%#v", search)
+	}
+	ann, _ := search["annotations"].(map[string]any)
+	if ann["readOnlyHint"] != true {
+		t.Fatalf("mcp annotations=%#v", search["annotations"])
+	}
+	info := sourceInfoOf(t, search)
+	if info["path"] != "builtin:mcp" || info["source"] != "builtin" {
+		t.Fatalf("mcp sourceInfo=%#v", info)
+	}
+	ping := findHostTool(t, e.HandleHostCall(nil, "getAllTools", nil), "mcp__docs__ping")
+	if _, ok := ping["annotations"]; ok {
+		t.Fatalf("ping should omit annotations: %#v", ping)
+	}
+}
+
+func TestGetAllToolsIncludesMCPResourceMetadata(t *testing.T) {
+	srv := httptest.NewServer(resourceHTTPServer())
+	t.Cleanup(srv.Close)
+	e := engineWithMCP(t, []mcp.Server{{
+		Name:   "docs",
+		Config: mcp.Config{URL: srv.URL, Enabled: true, Exposure: "direct"},
+	}})
+	waitServer(t, e.mcp, "docs")
+	e.installMCPTools()
+
+	got := findHostTool(t, e.HandleHostCall(nil, "getAllTools", nil), mcp.ToolReadResource)
+	ann, _ := got["annotations"].(map[string]any)
+	if ann["readOnlyHint"] != true {
+		t.Fatalf("resource annotations=%#v", got["annotations"])
+	}
+	info := sourceInfoOf(t, got)
+	if info["path"] != "builtin:mcp" {
+		t.Fatalf("resource sourceInfo=%#v", info)
+	}
+}
+
+func sourceInfoOf(t *testing.T, item map[string]any) map[string]any {
+	t.Helper()
+	info, _ := item["sourceInfo"].(map[string]any)
+	if info == nil {
+		t.Fatalf("missing sourceInfo: %#v", item)
+	}
+	return info
 }
 
 func TestGetAllToolsIncludesMCPOutputSchema(t *testing.T) {
@@ -470,6 +608,7 @@ func outputSchemaMCPServer() http.Handler {
 			},
 			"required": []any{"hits"},
 		},
+		Annotations: &sdkmcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 		return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "hits"}}}, nil
 	})

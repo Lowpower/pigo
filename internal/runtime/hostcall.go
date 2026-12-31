@@ -17,6 +17,8 @@ import (
 	"github.com/Lowpower/pigo/internal/tools"
 )
 
+const mcpBuiltinPath = "builtin:mcp"
+
 func (e *Engine) setBusy(v bool) {
 	e.mu.Lock()
 	e.busy = v
@@ -638,9 +640,26 @@ func (e *Engine) allToolInfo() []map[string]any {
 	}
 	var out []map[string]any
 	for _, t := range e.Tools.List() {
-		item := map[string]any{"name": t.Name(), "description": t.Description(), "parameters": t.Schema()}
+		item := map[string]any{
+			"name": t.Name(), "description": t.Description(), "parameters": t.Schema(),
+			"exposure": e.exposureOf(t.Name()), "sourceInfo": e.toolSourceInfo(t.Name()),
+		}
 		if schema := e.toolOutputSchema(t); schema != nil {
 			item["outputSchema"] = schema
+		}
+		if guides := toolPromptGuidelines(t); len(guides) > 0 {
+			item["promptGuidelines"] = guides
+		}
+		if info, ok := e.toolInfo(t.Name()); ok {
+			if info.Namespace != "" {
+				item["namespace"] = info.Namespace
+			}
+			if info.Annotations != nil {
+				item["annotations"] = info.Annotations
+			}
+			if len(info.ReachesTools) > 0 {
+				item["reachesTools"] = append([]string(nil), info.ReachesTools...)
+			}
 		}
 		out = append(out, item)
 	}
@@ -660,6 +679,79 @@ func (e *Engine) toolOutputSchema(tool tools.Tool) map[string]any {
 		return s.OutputSchema()
 	}
 	return nil
+}
+
+func toolPromptGuidelines(tool tools.Tool) []string {
+	c, ok := tool.(tools.PromptContributor)
+	if !ok {
+		return nil
+	}
+	guides := c.PromptGuidelines()
+	if len(guides) == 0 {
+		return nil
+	}
+	return append([]string(nil), guides...)
+}
+
+func (e *Engine) toolSourceInfo(name string) map[string]any {
+	if _, ok := e.mcpInfo(name); ok {
+		return builtinToolSource(mcpBuiltinPath)
+	}
+	if h := e.extensionHostForTool(name); h != nil {
+		return e.extensionToolSource(h)
+	}
+	return builtinToolSource("builtin:" + name)
+}
+
+func (e *Engine) extensionHostForTool(name string) *ext.Host {
+	if e == nil {
+		return nil
+	}
+	var found *ext.Host
+	for _, h := range e.Hosts {
+		if h == nil {
+			continue
+		}
+		if _, ok := h.ToolByName(name); ok {
+			found = h
+		}
+	}
+	return found
+}
+
+func (e *Engine) extensionToolSource(h *ext.Host) map[string]any {
+	path := h.Name()
+	info := map[string]any{
+		"path": path, "source": path, "scope": "temporary", "origin": "top-level",
+	}
+	if e == nil {
+		return info
+	}
+	for _, extn := range e.bugExts {
+		if extn.Path != path {
+			continue
+		}
+		if extn.Source != "" {
+			info["source"] = extn.Source
+		}
+		if extn.Scope != "" {
+			info["scope"] = extn.Scope
+		}
+		if extn.Origin != "" {
+			info["origin"] = extn.Origin
+		}
+		if extn.BaseDir != "" {
+			info["baseDir"] = extn.BaseDir
+		}
+		break
+	}
+	return info
+}
+
+func builtinToolSource(path string) map[string]any {
+	return map[string]any{
+		"path": path, "source": "builtin", "scope": "temporary", "origin": "top-level",
+	}
 }
 
 func (e *Engine) commandInfo() []map[string]any {
