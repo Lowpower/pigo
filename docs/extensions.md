@@ -257,6 +257,11 @@ Session / runtime: `mode`, `getContextUsage`, `isIdle`, `hasPendingMessages`,
 `sendMessage`, `sendUserMessage`, `newSession`, `fork`, `navigateTree`,
 `switchSession`, `exec`, `events.on`, `events.emit`.
 
+`getAllTools` returns each tool's `name`, `description`, and `parameters`.
+When a built-in, extension, or MCP tool declares an output schema, the same
+entry also includes `outputSchema`. Tools without that declaration keep the
+original three fields.
+
 `sendMessage` `deliverAs`: `steer` / `followUp` / `nextTurn`. `triggerTurn:false`
 must not insert between a tool call and its result (steering is drained after
 tools). Idle `steer` with `triggerTurn:true` starts a turn.
