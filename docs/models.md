@@ -105,8 +105,11 @@ chat-completions model must be changed by hand to
 saved `models-store.json` list that still has `openrouter-images` and no
 `openrouter-chat-images` is migrated on load.
 
-`llama.cpp` and `radius` are not in the snapshot. `ant-ling`, `kimi-coding`,
-and `openai-codex` keep a single local placeholder.
+`llama.cpp` and `radius` are not in the snapshot. `kimi-coding` and
+`openai-codex` keep a single local placeholder. `ant-ling` loads the
+models.dev `bailing` list. Ling 3.x thinking is off or high, sent as
+`thinking.type`. A `models.json` `compat.thinkingFormat` of `ant-ling`
+still means `deepseek`.
 `kimi-coding` uses Chat Completions at `https://api.kimi.com/coding/v1`. A
 `models.json` `baseUrl` override must include `/v1`. Resumed sessions from the
 previous Anthropic shape do not reuse the prompt cache. See

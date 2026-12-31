@@ -18,11 +18,11 @@ var modelsDevAliases = map[string]string{
 	"qwen-token-plan-individual":    "alibaba-token-plan",
 	"qwen-token-plan-individual-cn": "alibaba-token-plan-cn",
 	"zai-coding-cn":                 "zai-coding-plan",
+	"ant-ling":                      "bailing",
 }
 
 // modelsDevLocalOnly are registered providers that are not sourced from models.dev.
 var modelsDevLocalOnly = map[string]bool{
-	"ant-ling":     true,
 	"kimi-coding":  true,
 	"openai-codex": true,
 	"llama.cpp":    true,
@@ -110,7 +110,7 @@ func FromDev(providerID, api string, raw []byte) ([]Model, error) {
 		if src.ID == "" {
 			src.ID = key
 		}
-		if skipModelsDev(src) {
+		if skipDeprecatedModelsDev(providerID, src) || skipModelsDev(src) {
 			continue
 		}
 		reasoning := src.Reasoning
@@ -138,7 +138,18 @@ func FromDev(providerID, api string, raw []byte) ([]Model, error) {
 		}
 		out = append(out, m)
 	}
-	return out, nil
+	return HideMiniMaxLegacyModels(providerID, out), nil
+}
+
+// skipDeprecatedModelsDev drops models.dev rows marked deprecated.
+// pi v1.10.0 does this for Groq and Ant Ling, whose hosts remove models
+// before models.dev deletes the listing. Other providers keep deprecated
+// rows until the upstream catalog drops them.
+func skipDeprecatedModelsDev(providerID string, src modelsDevModel) bool {
+	if providerID != "groq" && providerID != "ant-ling" {
+		return false
+	}
+	return strings.EqualFold(src.Status, "deprecated")
 }
 
 // contextCostTiers keeps models.dev context brackets. A rate the bracket omits

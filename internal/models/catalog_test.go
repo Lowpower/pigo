@@ -85,7 +85,7 @@ func TestEmbeddedCatalogDefaults(t *testing.T) {
 	if !sawEffort {
 		t.Fatal("embedded catalog has no thinkingLevelMap")
 	}
-	for _, id := range []string{"llama.cpp", "radius", "ant-ling", "kimi-coding", "openai-codex"} {
+	for _, id := range []string{"llama.cpp", "radius", "kimi-coding", "openai-codex"} {
 		if _, ok := file.Providers[id]; ok {
 			t.Fatalf("%s should stay out of the models.dev snapshot", id)
 		}

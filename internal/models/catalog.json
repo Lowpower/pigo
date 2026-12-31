@@ -5972,6 +5972,99 @@
         ]
       }
     ],
+    "ant-ling": [
+      {
+        "provider": "ant-ling",
+        "id": "Ling-3.0-flash",
+        "name": "Ling 3.0 Flash",
+        "api": "openai-completions",
+        "maxTokens": 32768,
+        "contextWindow": 262144,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "cost": {
+          "input": 0.075,
+          "output": 0.224,
+          "cacheRead": 0.015
+        }
+      },
+      {
+        "provider": "ant-ling",
+        "id": "Ling-3.0-flash-VL",
+        "name": "Ling 3.0 Flash VL",
+        "api": "openai-completions",
+        "maxTokens": 32768,
+        "contextWindow": 262144,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video"
+        ],
+        "cost": {
+          "input": 0.075,
+          "output": 0.224,
+          "cacheRead": 0.015
+        }
+      },
+      {
+        "provider": "ant-ling",
+        "id": "Ling-3.0-tiny",
+        "name": "Ling 3.0 Tiny",
+        "api": "openai-completions",
+        "maxTokens": 32768,
+        "contextWindow": 131072,
+        "reasoning": true,
+        "input": [
+          "text"
+        ]
+      },
+      {
+        "provider": "ant-ling",
+        "id": "Ling-3.1-flash",
+        "name": "Ling 3.1 Flash",
+        "api": "openai-completions",
+        "maxTokens": 32768,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text"
+        ],
+        "cost": {
+          "input": 0.3,
+          "output": 0.9,
+          "cacheRead": 0.06
+        }
+      },
+      {
+        "provider": "ant-ling",
+        "id": "Ling-3.2-flash",
+        "name": "Ling 3.2 Flash",
+        "api": "openai-completions",
+        "maxTokens": 32768,
+        "contextWindow": 1000000,
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      },
+      {
+        "provider": "ant-ling",
+        "id": "Ring-2.6-1T",
+        "name": "Ring-2.6-1T",
+        "api": "openai-completions",
+        "maxTokens": 32768,
+        "contextWindow": 262144,
+        "reasoning": true,
+        "input": [
+          "text"
+        ]
+      }
+    ],
     "anthropic": [
       {
         "provider": "anthropic",
@@ -21176,76 +21269,6 @@
       },
       {
         "provider": "minimax",
-        "id": "MiniMax-M2",
-        "name": "MiniMax-M2",
-        "api": "anthropic-messages",
-        "cost": {
-          "input": 0.3,
-          "output": 1.2
-        },
-        "maxTokens": 131072,
-        "contextWindow": 204800,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
-      },
-      {
-        "provider": "minimax",
-        "id": "MiniMax-M2.1",
-        "name": "MiniMax-M2.1",
-        "api": "anthropic-messages",
-        "cost": {
-          "input": 0.3,
-          "output": 1.2,
-          "cacheRead": 0.03,
-          "cacheWrite": 0.375
-        },
-        "maxTokens": 131072,
-        "contextWindow": 204800,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
-      },
-      {
-        "provider": "minimax",
-        "id": "MiniMax-M2.5",
-        "name": "MiniMax-M2.5",
-        "api": "anthropic-messages",
-        "cost": {
-          "input": 0.3,
-          "output": 1.2,
-          "cacheRead": 0.03,
-          "cacheWrite": 0.375
-        },
-        "maxTokens": 131072,
-        "contextWindow": 204800,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
-      },
-      {
-        "provider": "minimax",
-        "id": "MiniMax-M2.5-highspeed",
-        "name": "MiniMax-M2.5-highspeed",
-        "api": "anthropic-messages",
-        "cost": {
-          "input": 0.6,
-          "output": 2.4,
-          "cacheRead": 0.03,
-          "cacheWrite": 0.375
-        },
-        "maxTokens": 131072,
-        "contextWindow": 204800,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
-      },
-      {
-        "provider": "minimax",
         "id": "MiniMax-M2.7",
         "name": "MiniMax-M2.7",
         "api": "anthropic-messages",
@@ -21419,78 +21442,6 @@
           "off": null,
           "xhigh": null
         }
-      },
-      {
-        "provider": "minimax-cn",
-        "id": "MiniMax-M2",
-        "name": "MiniMax-M2",
-        "api": "anthropic-messages",
-        "cost": {
-          "input": 0.3137,
-          "output": 1.2549,
-          "cacheRead": 0.0314,
-          "cacheWrite": 0.3922
-        },
-        "maxTokens": 131072,
-        "contextWindow": 204800,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
-      },
-      {
-        "provider": "minimax-cn",
-        "id": "MiniMax-M2.1",
-        "name": "MiniMax-M2.1",
-        "api": "anthropic-messages",
-        "cost": {
-          "input": 0.3137,
-          "output": 1.2549,
-          "cacheRead": 0.0314,
-          "cacheWrite": 0.3922
-        },
-        "maxTokens": 131072,
-        "contextWindow": 204800,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
-      },
-      {
-        "provider": "minimax-cn",
-        "id": "MiniMax-M2.5",
-        "name": "MiniMax-M2.5",
-        "api": "anthropic-messages",
-        "cost": {
-          "input": 0.3137,
-          "output": 1.2549,
-          "cacheRead": 0.0314,
-          "cacheWrite": 0.3922
-        },
-        "maxTokens": 131072,
-        "contextWindow": 204800,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
-      },
-      {
-        "provider": "minimax-cn",
-        "id": "MiniMax-M2.5-highspeed",
-        "name": "MiniMax-M2.5-highspeed",
-        "api": "anthropic-messages",
-        "cost": {
-          "input": 0.6275,
-          "output": 2.5098,
-          "cacheRead": 0.0314,
-          "cacheWrite": 0.3922
-        },
-        "maxTokens": 131072,
-        "contextWindow": 204800,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
       },
       {
         "provider": "minimax-cn",
