@@ -52,7 +52,6 @@ func applyEmbeddedCatalog() error {
 		prepared := make([]Model, len(list))
 		copy(prepared, list)
 		models := HideMiniMaxLegacyModels(id, prepared)
-		models = EnsureAntLingOfflineDefault(id, spec, models)
 		for i := range models {
 			models[i].Provider = id
 			if models[i].API == "" {
@@ -277,30 +276,6 @@ func HideMiniMaxLegacyModels(provider string, list []Model) []Model {
 		out = append(out, m)
 	}
 	return out
-}
-
-// EnsureAntLingOfflineDefault keeps the current ant-ling DefaultID resolvable
-// when models.dev no longer lists it. Issue 573 owns switching that default.
-func EnsureAntLingOfflineDefault(provider string, spec ProviderSpec, list []Model) []Model {
-	if provider != "ant-ling" || spec.DefaultID == "" {
-		return list
-	}
-	for _, m := range list {
-		if m.ID == spec.DefaultID {
-			return list
-		}
-	}
-	reasoning := true
-	return append(list, Model{
-		Provider:      provider,
-		ID:            spec.DefaultID,
-		Name:          spec.DefaultID,
-		API:           spec.DefaultAPI,
-		ContextWindow: 262144,
-		MaxTokens:     32768,
-		Reasoning:     &reasoning,
-		Input:         []string{"text"},
-	})
 }
 
 // annotateMiniMaxEffort sends adaptive thinking with output_config.effort.

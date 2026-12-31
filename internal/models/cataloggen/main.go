@@ -85,7 +85,6 @@ func run() error {
 			return fmt.Errorf("convert %s: %w", id, err)
 		}
 		list = models.HideMiniMaxLegacyModels(id, list)
-		list = models.EnsureAntLingOfflineDefault(id, spec, list)
 		if len(list) == 0 {
 			return fmt.Errorf("%s: models.dev provider %s produced no chat models", id, devID)
 		}

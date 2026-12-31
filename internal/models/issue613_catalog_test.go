@@ -98,11 +98,23 @@ func TestAntLingCatalogUsesLing3Toggle(t *testing.T) {
 		}
 	}
 
-	if DefaultID("ant-ling") != "Ring-2.6-1T" {
+	if DefaultID("ant-ling") != "Ling-3.1-flash" {
 		t.Fatalf("ant-ling DefaultID = %q", DefaultID("ant-ling"))
 	}
 	if _, ok := Lookup("ant-ling", DefaultID("ant-ling")); !ok {
 		t.Fatal("ant-ling default id should still resolve")
+	}
+	if _, ok := Lookup("ant-ling", "Ring-2.6-1T"); ok {
+		t.Fatal("retired builtin ant-ling/Ring-2.6-1T should stay off the catalog")
+	}
+	SetUserOverlay("ant-ling", []Model{{
+		Provider: "ant-ling",
+		ID:       "Ring-2.6-1T",
+		API:      "openai-completions",
+	}})
+	got, ok := Lookup("ant-ling", "Ring-2.6-1T")
+	if !ok || got.ID != "Ring-2.6-1T" {
+		t.Fatalf("user overlay ant-ling/Ring-2.6-1T = %+v ok=%v", got, ok)
 	}
 }
 

@@ -6051,18 +6051,6 @@
           "image",
           "video"
         ]
-      },
-      {
-        "provider": "ant-ling",
-        "id": "Ring-2.6-1T",
-        "name": "Ring-2.6-1T",
-        "api": "openai-completions",
-        "maxTokens": 32768,
-        "contextWindow": 262144,
-        "reasoning": true,
-        "input": [
-          "text"
-        ]
       }
     ],
     "anthropic": [
