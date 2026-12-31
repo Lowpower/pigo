@@ -122,7 +122,6 @@ func (e *Engine) scriptEnv() codescript.Env {
 				item.Exposure = info.Exposure
 				item.Namespace = info.Namespace
 				item.Aliases = info.Aliases
-				item.OutputSchema = info.OutputSchema
 				if item.Description == "" {
 					item.Description = info.Description
 				}
@@ -130,11 +129,7 @@ func (e *Engine) scriptEnv() codescript.Env {
 					item.Schema = info.Schema
 				}
 			}
-			if item.OutputSchema == nil {
-				if s, ok := tool.(tools.OutputSchemer); ok {
-					item.OutputSchema = s.OutputSchema()
-				}
-			}
+			item.OutputSchema = e.toolOutputSchema(tool)
 			if c, ok := tool.(tools.PromptContributor); ok {
 				item.Guidelines = append([]string(nil), c.PromptGuidelines()...)
 			}

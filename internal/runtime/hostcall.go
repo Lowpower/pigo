@@ -14,6 +14,7 @@ import (
 	"github.com/Lowpower/pigo/internal/models"
 	"github.com/Lowpower/pigo/internal/session"
 	"github.com/Lowpower/pigo/internal/slash"
+	"github.com/Lowpower/pigo/internal/tools"
 )
 
 func (e *Engine) setBusy(v bool) {
@@ -637,9 +638,28 @@ func (e *Engine) allToolInfo() []map[string]any {
 	}
 	var out []map[string]any
 	for _, t := range e.Tools.List() {
-		out = append(out, map[string]any{"name": t.Name(), "description": t.Description(), "parameters": t.Schema()})
+		item := map[string]any{"name": t.Name(), "description": t.Description(), "parameters": t.Schema()}
+		if schema := e.toolOutputSchema(t); schema != nil {
+			item["outputSchema"] = schema
+		}
+		out = append(out, item)
 	}
 	return out
+}
+
+// toolOutputSchema returns the declared result schema for a tool.
+// MCP and extension metadata win; built-in tools fall back to OutputSchemer.
+func (e *Engine) toolOutputSchema(tool tools.Tool) map[string]any {
+	if tool == nil {
+		return nil
+	}
+	if info, ok := e.toolInfo(tool.Name()); ok && info.OutputSchema != nil {
+		return info.OutputSchema
+	}
+	if s, ok := tool.(tools.OutputSchemer); ok {
+		return s.OutputSchema()
+	}
+	return nil
 }
 
 func (e *Engine) commandInfo() []map[string]any {

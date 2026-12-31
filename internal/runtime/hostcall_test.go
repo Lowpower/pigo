@@ -1,15 +1,23 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/Lowpower/pigo/internal/ai"
 	"github.com/Lowpower/pigo/internal/auth"
+	"github.com/Lowpower/pigo/internal/config"
 	"github.com/Lowpower/pigo/internal/ext"
+	"github.com/Lowpower/pigo/internal/mcp"
+	"github.com/Lowpower/pigo/internal/protocol"
 	"github.com/Lowpower/pigo/internal/session"
 	"github.com/Lowpower/pigo/internal/tools"
 )
@@ -258,6 +266,220 @@ func TestModelProviderSnapshot(t *testing.T) {
 	if mode["mode"] != "print" {
 		t.Fatalf("mode=%v", mode)
 	}
+}
+
+func TestGetAllToolsHelperProcess(_ *testing.T) {
+	if os.Getenv("PIGO_GETALLTOOLS_EXT") == "" {
+		return
+	}
+	schema := map[string]any{"type": "object", "properties": map[string]any{}}
+	_ = ext.Serve(ext.Handler{
+		Name: "schema",
+		Tools: []ext.ToolDef{
+			{
+				Name: "typed", Description: "typed tool", Schema: schema,
+				OutputSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"ok": map[string]any{"type": "boolean"},
+					},
+				},
+			},
+			{Name: "plain", Description: "plain tool", Schema: schema},
+		},
+	})
+	os.Exit(0)
+}
+
+func TestGetAllToolsIncludesBuiltinOutputSchema(t *testing.T) {
+	e := &Engine{Tools: tools.NewBuiltins(tools.Options{Cwd: t.TempDir()})}
+	bash := findHostTool(t, e.HandleHostCall(nil, "getAllTools", nil), "bash")
+	schema, _ := bash["outputSchema"].(map[string]any)
+	if schema["type"] != "object" {
+		t.Fatalf("bash outputSchema=%#v", bash["outputSchema"])
+	}
+	props, _ := schema["properties"].(map[string]any)
+	if props["exit_code"] == nil || props["output"] == nil {
+		t.Fatalf("bash schema=%#v", schema)
+	}
+}
+
+func TestGetAllToolsOmitsMissingOutputSchema(t *testing.T) {
+	e := &Engine{Tools: tools.NewBuiltins(tools.Options{Cwd: t.TempDir()})}
+	read := findHostTool(t, e.HandleHostCall(nil, "getAllTools", nil), "read")
+	if _, ok := read["outputSchema"]; ok {
+		t.Fatalf("read should omit outputSchema: %#v", read)
+	}
+	if read["name"] != "read" || read["description"] == nil || read["parameters"] == nil {
+		t.Fatalf("old fields=%#v", read)
+	}
+}
+
+func TestGetAllToolsIncludesExtensionOutputSchema(t *testing.T) {
+	h, err := ext.Spawn(context.Background(), "schema-ext",
+		[]string{os.Args[0], "-test.run=^TestGetAllToolsHelperProcess$"},
+		ext.Options{Env: []string{"PIGO_GETALLTOOLS_EXT=1"}})
+	if err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+	t.Cleanup(func() { _ = h.Close() })
+
+	var ts []tools.Tool
+	for _, info := range h.ToolInfos() {
+		ts = append(ts, wrapExt(h, info))
+	}
+	e := &Engine{Hosts: []*ext.Host{h}, Tools: tools.NewRegistry(ts...)}
+	typed := findHostTool(t, e.HandleHostCall(nil, "getAllTools", nil), "typed")
+	schema, _ := typed["outputSchema"].(map[string]any)
+	props, _ := schema["properties"].(map[string]any)
+	if props["ok"] == nil {
+		t.Fatalf("typed outputSchema=%#v", typed["outputSchema"])
+	}
+	plain := findHostTool(t, e.HandleHostCall(nil, "getAllTools", nil), "plain")
+	if _, ok := plain["outputSchema"]; ok {
+		t.Fatalf("plain should omit outputSchema: %#v", plain)
+	}
+}
+
+func TestGetAllToolsIncludesMCPOutputSchema(t *testing.T) {
+	srv := httptest.NewServer(outputSchemaMCPServer())
+	t.Cleanup(srv.Close)
+	mgr := mcp.New([]mcp.Server{{
+		Name:   "docs",
+		Config: mcp.Config{URL: srv.URL, Enabled: true, Exposure: "direct"},
+	}}, t.TempDir())
+	mgr.Start(context.Background())
+	t.Cleanup(mgr.Close)
+	waitServer(t, mgr, "docs")
+
+	off := false
+	e := &Engine{
+		mcp:   mgr,
+		Tools: tools.NewRegistry(),
+		Opts:  Options{Cwd: t.TempDir(), Config: config.Config{CompactionOn: &off}},
+	}
+	e.installMCPTools()
+
+	search := findHostTool(t, e.HandleHostCall(nil, "getAllTools", nil), "mcp__docs__search")
+	schema, _ := search["outputSchema"].(map[string]any)
+	props, _ := schema["properties"].(map[string]any)
+	if props["hits"] == nil {
+		t.Fatalf("mcp outputSchema=%#v", search["outputSchema"])
+	}
+	ping := findHostTool(t, e.HandleHostCall(nil, "getAllTools", nil), "mcp__docs__ping")
+	if _, ok := ping["outputSchema"]; ok {
+		t.Fatalf("ping should omit outputSchema: %#v", ping)
+	}
+}
+
+func TestGetAllToolsIncludesMCPResourceOutputSchema(t *testing.T) {
+	srv := httptest.NewServer(resourceHTTPServer())
+	t.Cleanup(srv.Close)
+	e := engineWithMCP(t, []mcp.Server{{
+		Name:   "docs",
+		Config: mcp.Config{URL: srv.URL, Enabled: true, Exposure: "direct"},
+	}})
+	waitServer(t, e.mcp, "docs")
+	e.installMCPTools()
+
+	got := findHostTool(t, e.HandleHostCall(nil, "getAllTools", nil), mcp.ToolReadResource)
+	schema, _ := got["outputSchema"].(map[string]any)
+	if schema["type"] != "object" {
+		t.Fatalf("resource outputSchema=%#v", got["outputSchema"])
+	}
+}
+
+func TestGetAllToolsHostResultKeepsOldFields(t *testing.T) {
+	e := &Engine{Tools: tools.NewBuiltins(tools.Options{Cwd: t.TempDir()})}
+	var buf bytes.Buffer
+	if err := protocol.WriteMessage(&buf, protocol.Message{
+		Type: protocol.TypeHostResult, ID: "h1",
+		Args: e.HandleHostCall(nil, "getAllTools", nil),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := protocol.ReadMessage(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := findSerializedHostTool(t, msg.Args, "read")
+	if _, ok := read["outputSchema"]; ok {
+		t.Fatalf("serialized read leaked outputSchema: %#v", read)
+	}
+	if read["name"] != "read" || read["description"] == nil || read["parameters"] == nil {
+		t.Fatalf("serialized old fields=%#v", read)
+	}
+	bash := findSerializedHostTool(t, msg.Args, "bash")
+	if bash["outputSchema"] == nil {
+		t.Fatalf("serialized bash missing outputSchema: %#v", bash)
+	}
+}
+
+func TestGetAllToolsDoesNotChangeActiveTools(t *testing.T) {
+	e := &Engine{Tools: tools.NewBuiltins(tools.Options{Cwd: t.TempDir()})}
+	e.installActiveTools([]string{"read"})
+	before := e.HandleHostCall(nil, "getActiveTools", nil)
+	listed := e.HandleHostCall(nil, "getAllTools", nil)
+	after := e.HandleHostCall(nil, "getActiveTools", nil)
+	if fmt.Sprint(before["names"]) != fmt.Sprint(after["names"]) {
+		t.Fatalf("active changed: before=%v after=%v", before["names"], after["names"])
+	}
+	if fmt.Sprint(after["names"]) != "[read]" {
+		t.Fatalf("active=%v", after["names"])
+	}
+	findHostTool(t, listed, "bash")
+	findHostTool(t, listed, "read")
+}
+
+func findHostTool(t *testing.T, got map[string]any, name string) map[string]any {
+	t.Helper()
+	list, _ := got["tools"].([]map[string]any)
+	for _, item := range list {
+		if item["name"] == name {
+			return item
+		}
+	}
+	t.Fatalf("missing %s in %#v", name, got["tools"])
+	return nil
+}
+
+func findSerializedHostTool(t *testing.T, args map[string]any, name string) map[string]any {
+	t.Helper()
+	list, _ := args["tools"].([]any)
+	for _, raw := range list {
+		item, _ := raw.(map[string]any)
+		if item["name"] == name {
+			return item
+		}
+	}
+	t.Fatalf("missing serialized %s in %#v", name, args["tools"])
+	return nil
+}
+
+func outputSchemaMCPServer() http.Handler {
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "docs", Version: "0"}, nil)
+	server.AddTool(&sdkmcp.Tool{
+		Name: "search", Description: "Search the docs.",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
+			"query": map[string]any{"type": "string"},
+		}},
+		OutputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"hits": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			},
+			"required": []any{"hits"},
+		},
+	}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "hits"}}}, nil
+	})
+	server.AddTool(&sdkmcp.Tool{
+		Name: "ping", Description: "ping",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+	}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "pong"}}}, nil
+	})
+	return sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server }, nil)
 }
 
 func TestHostCallHidesAPIKeys(t *testing.T) {
