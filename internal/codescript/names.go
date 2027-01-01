@@ -187,6 +187,46 @@ func namespaceCall(tools []Tool, groups []nsGroup, path string) (Tool, bool) {
 	return Tool{}, false
 }
 
+// ResolveCall finds the tool a script name refers to.
+func ResolveCall(tools []Tool, namespaces []Namespace, name string) (Tool, bool) {
+	r := &runner{env: Env{Tools: tools, Namespaces: namespaces}, visible: tools}
+	r.index()
+	return r.lookupCall(name)
+}
+
+// PendingOwner returns the pending namespace that owns a tool or namespace name.
+func PendingOwner(namespaces []Namespace, name string) (Namespace, bool) {
+	if name == "" {
+		return Namespace{}, false
+	}
+	groups := collectNamespaces(Env{Namespaces: namespaces}, nil)
+	segs := pathSegments(name)
+	var hits []Namespace
+	for _, ns := range namespaces {
+		if !ns.Pending {
+			continue
+		}
+		g := nsGroup{Name: ns.Name, Aliases: ns.Aliases}
+		if found := findNamespace(groups, ns.Name); found != nil {
+			g = *found
+		}
+		if namespaceHasPrefix(g, segs) {
+			hits = append(hits, ns)
+			continue
+		}
+		for n := len(segs) - 1; n >= 1; n-- {
+			if namespaceHasPrefix(g, segs[:n]) {
+				hits = append(hits, ns)
+				break
+			}
+		}
+	}
+	if len(hits) == 1 {
+		return hits[0], true
+	}
+	return Namespace{}, false
+}
+
 func namespaceHasPrefix(g nsGroup, prefix []string) bool {
 	names := append([]string{g.Name}, g.Aliases...)
 	for _, name := range names {

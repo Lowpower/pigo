@@ -56,6 +56,10 @@ type Env struct {
 	// GenerateImages runs models.generateImages. Nil leaves it not implemented.
 	GenerateImages func(ctx context.Context, args map[string]any) map[string]any
 	Store          *Store
+	// Refresh returns the current tools and namespaces after a pending wait.
+	Refresh func() (tools []Tool, namespaces []Namespace)
+	// WaitPending waits until the named namespace is no longer pending.
+	WaitPending func(ctx context.Context, name string) error
 }
 
 // Result is what the script produced. Value is the return value.
@@ -180,7 +184,7 @@ func (r *runner) prelude() string {
 	}
 	b.WriteString("};\n")
 	b.WriteString("Object.freeze(__tools);\n")
-	b.WriteString(toolsProxyJS())
+	b.WriteString(toolsProxyJS(pendingJSNames(r.env.Namespaces)))
 	b.WriteString("async function api() { return __pigo(\"api\", {args: Array.prototype.slice.call(arguments)}); }\n")
 	b.WriteString("async function text(value) { return __pigo(\"text\", {value}); }\n")
 	b.WriteString("async function image(value) { return __pigo(\"image\", {value}); }\n")
@@ -266,9 +270,13 @@ func (r *runner) bridge(ctx context.Context, args []any) (string, error) {
 		if ns, _ := body["namespace"].(bool); ns {
 			return "", fmt.Errorf("tools.%s is a namespace, not a tool", name)
 		}
+		r.refresh()
+		if _, ok := PendingOwner(r.env.Namespaces, name); ok {
+			return r.callTool(ctx, map[string]any{"name": name, "args": map[string]any{}})
+		}
 		return "", fmt.Errorf("%s", suggest(name, r.visible))
 	case "api":
-		return r.api(body)
+		return r.api(ctx, body)
 	case "text":
 		return r.addText(ctx, display(body["value"]))
 	case "image":
@@ -285,10 +293,19 @@ func (r *runner) bridge(ctx context.Context, args []any) (string, error) {
 		r.mu.Unlock()
 		return "null", nil
 	case "searchTools":
+		if err := r.waitLookup(ctx, "searchTools", body); err != nil {
+			return "", err
+		}
 		return okJSON(r.search(body))
 	case "describeTool":
+		if err := r.waitLookup(ctx, "describeTool", body); err != nil {
+			return "", err
+		}
 		return r.describeTool(body)
 	case "describeNamespace":
+		if err := r.waitLookup(ctx, "describeNamespace", body); err != nil {
+			return "", err
+		}
 		return r.describeNamespace(body)
 	case "models":
 		return r.models(ctx, body)
@@ -299,9 +316,16 @@ func (r *runner) bridge(ctx context.Context, args []any) (string, error) {
 
 func (r *runner) callTool(ctx context.Context, body map[string]any) (string, error) {
 	name, _ := body["name"].(string)
+	r.refresh()
 	tool, ok := r.lookupCall(name)
+	pending := false
 	if !ok {
-		return "", fmt.Errorf("%s", suggest(name, r.visible))
+		if _, hit := PendingOwner(r.env.Namespaces, name); hit {
+			pending = true
+			tool = Tool{Name: name}
+		} else {
+			return "", fmt.Errorf("%s", suggest(name, r.visible))
+		}
 	}
 	args, _ := body["args"].(map[string]any)
 	if args == nil {
@@ -310,7 +334,15 @@ func (r *runner) callTool(ctx context.Context, body map[string]any) (string, err
 	if r.env.Exec == nil {
 		return "", fmt.Errorf("tool executor is not configured")
 	}
-	val, isErr := r.env.Exec(ctx, tool.Name, args)
+	execName := tool.Name
+	if pending {
+		execName = name
+	}
+	val, isErr := r.env.Exec(ctx, execName, args)
+	r.refresh()
+	if next, found := r.lookupCall(name); found {
+		tool = next
+	}
 	if isErr && (tool.OutputSchema == nil || (resourceToolRejectsPlainError(tool.Name) && !jsonValue(val))) {
 		if val == "" {
 			val = "tool failed"
@@ -321,6 +353,68 @@ func (r *runner) callTool(ctx context.Context, body map[string]any) (string, err
 		return val, nil
 	}
 	return okJSON(val)
+}
+
+func (r *runner) refresh() {
+	if r.env.Refresh == nil {
+		return
+	}
+	tools, namespaces := r.env.Refresh()
+	r.mu.Lock()
+	r.env.Tools = tools
+	r.env.Namespaces = namespaces
+	r.visible = callable(r.env)
+	r.index()
+	r.mu.Unlock()
+}
+
+func (r *runner) waitLookup(ctx context.Context, global string, body map[string]any) error {
+	r.refresh()
+	if r.env.WaitPending == nil {
+		return nil
+	}
+	for _, name := range namedPending(r.env.Namespaces, global, body) {
+		if err := r.env.WaitPending(ctx, name); err != nil {
+			if ctx != nil && ctx.Err() != nil {
+				return ctx.Err()
+			}
+		}
+	}
+	r.refresh()
+	return nil
+}
+
+func namedPending(namespaces []Namespace, global string, body map[string]any) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(query string) {
+		ns, ok := PendingOwner(namespaces, query)
+		if !ok || seen[ns.Name] {
+			return
+		}
+		seen[ns.Name] = true
+		out = append(out, ns.Name)
+	}
+	switch global {
+	case "api":
+		for _, arg := range apiArgs(body["args"]) {
+			if obj, ok := arg.(map[string]any); ok {
+				if ns, _ := obj["namespace"].(string); ns != "" {
+					add(ns)
+				}
+				continue
+			}
+			add(fmt.Sprint(arg))
+		}
+	case "searchTools":
+		if ns, _ := body["namespace"].(string); ns != "" {
+			add(ns)
+		}
+	case "describeTool", "describeNamespace":
+		name, _ := body["name"].(string)
+		add(name)
+	}
+	return out
 }
 
 // resourceToolRejectsPlainError keeps list/read failures as rejected promises.
@@ -512,6 +606,9 @@ func (r *runner) describeNamespace(body map[string]any) (string, error) {
 		return "null", nil
 	}
 	view := nsView{Name: g.Name, Description: g.Description, Instructions: g.Instructions, Tools: []listedTool{}}
+	if g.Pending && len(g.tools) == 0 && view.Description == "" {
+		view.Description = "connecting: its tools are not listed yet; a call to one by name waits for it"
+	}
 	for _, t := range g.tools {
 		view.Tools = append(view.Tools, listedTool{Name: t.Name, Description: t.Description})
 	}

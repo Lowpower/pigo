@@ -190,6 +190,10 @@ type Engine struct {
 
 	mcp   *mcp.Manager
 	mcpMu sync.RWMutex
+	// mcpPending names the MCP namespaces this engine registered as pending.
+	mcpPending map[string]bool
+	// pendingWait caps a script wait for one pending namespace. Zero means one minute.
+	pendingWait time.Duration
 	// pendingNS holds namespaces whose tools are still coming, for this session.
 	pendingMu      sync.Mutex
 	pendingNS      map[string]*pendingEntry

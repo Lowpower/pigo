@@ -22,11 +22,13 @@ type Tool struct {
 
 // Namespace is a group of tools, such as one MCP server.
 // Aliases are extra names describeNamespace and searchTools accept.
+// Pending means the tools are still coming; a call by name waits for them.
 type Namespace struct {
 	Name         string
 	Description  string
 	Instructions string
 	Aliases      []string
+	Pending      bool
 }
 
 // ModelInfo is one catalog row models.getAvailableOfType returns.
@@ -175,6 +177,7 @@ type nsGroup struct {
 	Description  string
 	Instructions string
 	Aliases      []string
+	Pending      bool
 	tools        []Tool
 }
 
@@ -203,6 +206,9 @@ func collectNamespaces(env Env, tools []Tool) []nsGroup {
 		}
 		if g.Instructions == "" {
 			g.Instructions = ns.Instructions
+		}
+		if ns.Pending {
+			g.Pending = true
 		}
 		g.Aliases = append(g.Aliases, ns.Aliases...)
 	}
