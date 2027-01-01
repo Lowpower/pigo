@@ -193,10 +193,10 @@ func collectNamespaces(env Env, tools []Tool) []nsGroup {
 		groups = append(groups, nsGroup{Name: name})
 		return &groups[len(groups)-1]
 	}
-	for _, ns := range env.Namespaces {
+	addNS := func(ns Namespace) {
 		g := add(ns.Name)
 		if g == nil {
-			continue
+			return
 		}
 		if g.Description == "" {
 			g.Description = ns.Description
@@ -205,6 +205,12 @@ func collectNamespaces(env Env, tools []Tool) []nsGroup {
 			g.Instructions = ns.Instructions
 		}
 		g.Aliases = append(g.Aliases, ns.Aliases...)
+	}
+	for _, ns := range env.Namespaces {
+		addNS(ns)
+	}
+	for _, ns := range env.Pending {
+		addNS(ns)
 	}
 	for _, t := range tools {
 		if t.Namespace == "" {

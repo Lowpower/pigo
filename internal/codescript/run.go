@@ -44,6 +44,9 @@ type Env struct {
 	// Refresh returns the current catalog after a pending namespace settles.
 	// Nil keeps the catalog from the start of the script.
 	Refresh func() Env
+	// WaitPending waits until the named namespace is no longer pending.
+	// Nil skips the wait. The name is the namespace, an alias, or a tool path.
+	WaitPending func(ctx context.Context, name string) error
 	// Active is the session tool set. ActiveSet false means every direct tool
 	// in Tools is in the session.
 	Active    []string
@@ -204,17 +207,33 @@ func (r *runner) prelude() string {
 	b.WriteString("  __pending = (cat && cat.pending) || [];\n")
 	b.WriteString("}\n")
 	b.WriteString(toolsProxyJS())
-	b.WriteString("async function api() { return __pigo(\"api\", {args: Array.prototype.slice.call(arguments)}); }\n")
+	b.WriteString("async function api() {\n")
+	b.WriteString("  const text = await __pigo(\"api\", {args: Array.prototype.slice.call(arguments)});\n")
+	b.WriteString("  await __refreshCatalog();\n")
+	b.WriteString("  return text;\n")
+	b.WriteString("}\n")
 	b.WriteString("async function text(value) { return __pigo(\"text\", {value}); }\n")
 	b.WriteString("async function image(value) { return __pigo(\"image\", {value}); }\n")
 	b.WriteString("async function store(key, value) { return __pigo(\"store\", {key, value}); }\n")
 	b.WriteString("async function load(key) { return __pigo(\"load\", {key}); }\n")
 	b.WriteString("async function searchTools(query, opts) {\n")
 	b.WriteString("  const o = opts || {};\n")
-	b.WriteString("  return __pigo(\"searchTools\", {query, limit: o.limit, namespace: o.namespace});\n")
+	b.WriteString("  const found = await __pigo(\"searchTools\", {query, limit: o.limit, namespace: o.namespace});\n")
+	b.WriteString("  const list = Array.isArray(found) ? found : ((found && found.tools) || []);\n")
+	b.WriteString("  list.connecting = (found && found.connecting) || [];\n")
+	b.WriteString("  await __refreshCatalog();\n")
+	b.WriteString("  return list;\n")
 	b.WriteString("}\n")
-	b.WriteString("async function describeTool(name) { return __pigo(\"describeTool\", {name}); }\n")
-	b.WriteString("async function describeNamespace(name) { return __pigo(\"describeNamespace\", {name}); }\n")
+	b.WriteString("async function describeTool(name) {\n")
+	b.WriteString("  const described = await __pigo(\"describeTool\", {name});\n")
+	b.WriteString("  await __refreshCatalog();\n")
+	b.WriteString("  return described;\n")
+	b.WriteString("}\n")
+	b.WriteString("async function describeNamespace(name) {\n")
+	b.WriteString("  const described = await __pigo(\"describeNamespace\", {name});\n")
+	b.WriteString("  await __refreshCatalog();\n")
+	b.WriteString("  return described;\n")
+	b.WriteString("}\n")
 	b.WriteString("async function exit() {\n")
 	b.WriteString("  await __pigo(\"exit\");\n")
 	b.WriteString("  throw new Error(\"script exit\");\n")
@@ -293,7 +312,7 @@ func (r *runner) bridge(ctx context.Context, args []any) (string, error) {
 		}
 		return "", fmt.Errorf("%s", suggest(name, r.visible))
 	case "api":
-		return r.api(body)
+		return r.api(ctx, body)
 	case "text":
 		return r.addText(ctx, display(body["value"]))
 	case "image":
@@ -310,11 +329,11 @@ func (r *runner) bridge(ctx context.Context, args []any) (string, error) {
 		r.mu.Unlock()
 		return "null", nil
 	case "searchTools":
-		return okJSON(r.search(body))
+		return r.searchTools(ctx, body)
 	case "describeTool":
-		return r.describeTool(body)
+		return r.describeTool(ctx, body)
 	case "describeNamespace":
-		return r.describeNamespace(body)
+		return r.describeNamespace(ctx, body)
 	case "models":
 		return r.models(ctx, body)
 	default:
@@ -513,6 +532,27 @@ type listedTool struct {
 	Description string `json:"description"`
 }
 
+func (r *runner) searchTools(ctx context.Context, body map[string]any) (string, error) {
+	nsQuery, _ := body["namespace"].(string)
+	if strings.TrimSpace(nsQuery) != "" {
+		waited, err := r.waitNamedLookups(ctx, []string{nsQuery})
+		if err != nil {
+			return "", err
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.refreshLocked()
+		if waited && findNamespace(r.groups, nsQuery) == nil && PendingNamespaceFor(r.env.Pending, nsQuery) == "" {
+			return "", fmt.Errorf("unknown tool: %s", nsQuery)
+		}
+		return okJSON(map[string]any{"tools": r.search(body), "connecting": r.connectingNamespaces()})
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refreshLocked()
+	return okJSON(map[string]any{"tools": r.search(body), "connecting": r.connectingNamespaces()})
+}
+
 func (r *runner) search(body map[string]any) []listedTool {
 	limit := 8
 	if n, ok := numText(body["limit"]); ok {
@@ -587,8 +627,15 @@ type described struct {
 	Declaration string `json:"declaration"`
 }
 
-func (r *runner) describeTool(body map[string]any) (string, error) {
+func (r *runner) describeTool(ctx context.Context, body map[string]any) (string, error) {
 	name, _ := body["name"].(string)
+	waited, err := r.waitNamedLookups(ctx, []string{name})
+	if err != nil {
+		return "", err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refreshLocked()
 	tool, ok := r.lookup(name)
 	if !ok {
 		fold := strings.ToLower(name)
@@ -609,6 +656,12 @@ func (r *runner) describeTool(body map[string]any) (string, error) {
 		}
 	}
 	if !ok {
+		tool, ok = r.lookupCall(name)
+	}
+	if !ok {
+		if waited {
+			return "", fmt.Errorf("unknown tool: %s", name)
+		}
 		return "null", nil
 	}
 	return okJSON(described{Description: tool.Description, Declaration: Declaration(tool)})
@@ -621,10 +674,20 @@ type nsView struct {
 	Tools        []listedTool `json:"tools"`
 }
 
-func (r *runner) describeNamespace(body map[string]any) (string, error) {
+func (r *runner) describeNamespace(ctx context.Context, body map[string]any) (string, error) {
 	name, _ := body["name"].(string)
+	waited, err := r.waitNamedLookups(ctx, []string{name})
+	if err != nil {
+		return "", err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refreshLocked()
 	g := findNamespace(r.groups, name)
 	if g == nil {
+		if waited {
+			return "", fmt.Errorf("unknown tool: %s", name)
+		}
 		return "null", nil
 	}
 	view := nsView{Name: g.Name, Description: g.Description, Instructions: g.Instructions, Tools: []listedTool{}}
