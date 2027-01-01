@@ -139,9 +139,11 @@ func (e *Engine) scriptEnv() codescript.Env {
 	return codescript.Env{
 		Tools:      list,
 		Namespaces: e.scriptNamespaces(list),
+		Pending:    scriptPending(e.PendingNamespaces()),
 		Active:     active,
 		ActiveSet:  activeSet,
 		Store:      store,
+		Refresh:    func() codescript.Env { return e.scriptEnv() },
 		Exec: func(ctx context.Context, name string, args map[string]any) (string, bool) {
 			if name == "codemode" || e.Tools == nil {
 				return "unknown tool: " + name, true
