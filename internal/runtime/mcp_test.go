@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -319,4 +320,130 @@ func newRuntimeMCPServer(delay time.Duration, withBox bool) http.Handler {
 		})
 	}
 	return sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server }, nil)
+}
+
+func pendingHas(e *Engine, name string) bool {
+	for _, ns := range e.PendingNamespaces() {
+		if ns.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func startEngineWithMCP(t *testing.T, body string) *Engine {
+	t.Helper()
+	agent := t.TempDir()
+	cwd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(agent, "mcp.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e, err := New(context.Background(), Options{
+		AgentDir:     agent,
+		Cwd:          cwd,
+		Offline:      true,
+		NoExtensions: true,
+		NoSkills:     true,
+		NoPromptTpls: true,
+		NoThemes:     true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { e.Close() })
+	return e
+}
+
+func TestConnectingCodemodeMCPRegistersPendingNamespace(t *testing.T) {
+	srv := httptest.NewServer(delayMCPServer(1500 * time.Millisecond))
+	t.Cleanup(srv.Close)
+	e := startEngineWithMCP(t, fmt.Sprintf(`{"mcpServers":{"slow":{"url":%q,"exposure":"codemode"}}}`, srv.URL))
+	if !pendingHas(e, "mcp__slow") {
+		t.Fatalf("pending=%v statuses=%+v", e.PendingNamespaces(), e.MCPStatuses())
+	}
+	waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := e.WaitPendingNamespace(waitCtx, "mcp__slow"); err != nil {
+		t.Fatal(err)
+	}
+	if pendingHas(e, "mcp__slow") {
+		t.Fatal("namespace stayed pending after connect")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !e.Tools.Has("mcp__slow__ping") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !e.Tools.Has("mcp__slow__ping") {
+		t.Fatal("tools were not installed before settle")
+	}
+}
+
+func TestConnectingDirectMCPDoesNotRegisterPendingNamespace(t *testing.T) {
+	srv := httptest.NewServer(delayMCPServer(1500 * time.Millisecond))
+	t.Cleanup(srv.Close)
+	e := startEngineWithMCP(t, fmt.Sprintf(`{"mcpServers":{"web":{"url":%q,"exposure":"direct"}}}`, srv.URL))
+	if pendingHas(e, "mcp__web") {
+		t.Fatalf("direct server registered pending=%v", e.PendingNamespaces())
+	}
+	if err := e.mcp.WaitDirect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if pendingHas(e, "mcp__web") {
+		t.Fatal("direct server stayed pending after connect")
+	}
+}
+
+func TestFailedMCPSettlesPendingNamespaceWithError(t *testing.T) {
+	e := startEngineWithMCP(t, `{"mcpServers":{"dead":{"url":"http://127.0.0.1:1","exposure":"codemode","timeout":1}}}`)
+	waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := e.WaitPendingNamespace(waitCtx, "mcp__dead")
+	if pendingHas(e, "mcp__dead") {
+		t.Fatalf("failed server stayed pending=%v", e.PendingNamespaces())
+	}
+	var failed mcp.Status
+	for _, st := range e.MCPStatuses() {
+		if st.Name == "dead" {
+			failed = st
+		}
+	}
+	if failed.Status != "failed" || failed.Err == "" {
+		t.Fatalf("status=%+v", failed)
+	}
+	if err == nil || err.Error() != failed.Err {
+		t.Fatalf("wait err=%v status=%+v", err, failed)
+	}
+}
+
+func TestReconnectWithoutToolsRegistersPendingNamespace(t *testing.T) {
+	var delay atomic.Int64
+	srv := httptest.NewServer(slowPingServer(&delay))
+	t.Cleanup(srv.Close)
+	e := startEngineWithMCP(t, fmt.Sprintf(`{"mcpServers":{"slow":{"url":%q,"exposure":"codemode"}}}`, srv.URL))
+	waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := e.mcp.WaitSettled(waitCtx); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for pendingHas(e, "mcp__slow") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if pendingHas(e, "mcp__slow") {
+		t.Fatal("first connect left namespace pending")
+	}
+
+	delay.Store(int64(1500 * time.Millisecond))
+	if err := e.ReconnectMCP("slow"); err != nil {
+		t.Fatal(err)
+	}
+	if !pendingHas(e, "mcp__slow") {
+		t.Fatalf("reconnect without tools pending=%v statuses=%+v", e.PendingNamespaces(), e.MCPStatuses())
+	}
+	if err := e.WaitPendingNamespace(waitCtx, "mcp__slow"); err != nil {
+		t.Fatal(err)
+	}
+	if pendingHas(e, "mcp__slow") {
+		t.Fatal("reconnect left namespace pending")
+	}
 }
