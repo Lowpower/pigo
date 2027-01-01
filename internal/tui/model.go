@@ -2225,22 +2225,25 @@ func (m Model) renderMarkdown(s string) string {
 
 // Run starts the interactive TUI. It requires a TTY.
 func Run(cfg config.Config) error {
-	return RunEngine(cfg, nil, nil)
+	return RunEngine(context.Background(), cfg, nil, nil)
 }
 
 // RunEngine starts the TUI with a preconfigured runtime engine (session, tools, skills).
 // startup is sent once the TUI is showing. Pass nil when there is no CLI prompt.
-func RunEngine(cfg config.Config, eng *runtime.Engine, startup []StartupPrompt) error {
-	return runEngine(cfg, eng, false, startup)
+func RunEngine(ctx context.Context, cfg config.Config, eng *runtime.Engine, startup []StartupPrompt) error {
+	return runEngine(ctx, cfg, eng, false, startup)
 }
 
 // RunEngineResumePicker starts the TUI and opens the session picker (--resume).
 // startup waits until a session is adopted. Cancelling the picker drops it.
-func RunEngineResumePicker(cfg config.Config, eng *runtime.Engine, startup []StartupPrompt) error {
-	return runEngine(cfg, eng, true, startup)
+func RunEngineResumePicker(ctx context.Context, cfg config.Config, eng *runtime.Engine, startup []StartupPrompt) error {
+	return runEngine(ctx, cfg, eng, true, startup)
 }
 
-func runEngine(cfg config.Config, eng *runtime.Engine, openResume bool, startup []StartupPrompt) (err error) {
+func runEngine(ctx context.Context, cfg config.Config, eng *runtime.Engine, openResume bool, startup []StartupPrompt) (err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	statusOn := false
 	defer func() {
 		rec := recover()
@@ -2303,7 +2306,7 @@ func runEngine(cfg config.Config, eng *runtime.Engine, openResume bool, startup 
 	if useMouseTracking(m.cfg) {
 		opts = append(opts, tea.WithMouseCellMotion())
 	}
-	opts = append(opts, tea.WithInput(programInput()), tea.WithOutput(newHardwareCursorWriter(os.Stdout)))
+	opts = append(opts, tea.WithInput(programInput()), tea.WithOutput(newHardwareCursorWriter(os.Stdout)), tea.WithContext(ctx), tea.WithoutSignalHandler())
 	p := tea.NewProgram(m, opts...)
 	if m.extHub != nil {
 		m.extHub.send = func(msg tea.Msg) { p.Send(msg) }
@@ -2325,6 +2328,23 @@ func runEngine(cfg config.Config, eng *runtime.Engine, openResume bool, startup 
 		})
 	}
 	final, err := p.Run()
+	if fm, ok := final.(Model); ok {
+		if fm.cancel != nil {
+			fm.cancel()
+		}
+		if fm.agentEvents != nil {
+			drained := make(chan struct{})
+			go func() {
+				defer close(drained)
+				for range fm.agentEvents {
+				}
+			}()
+			select {
+			case <-drained:
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}
 	if statusOn {
 		fmt.Fprint(os.Stdout, programStatusClearSequence())
 	}
@@ -2332,6 +2352,9 @@ func runEngine(cfg config.Config, eng *runtime.Engine, openResume bool, startup 
 		recordCaughtPanic(eng, err)
 	}
 	if err != nil {
+		if errors.Is(err, tea.ErrProgramKilled) || errors.Is(err, context.Canceled) {
+			return nil
+		}
 		return err
 	}
 	if fm, ok := final.(Model); ok && fm.altScreen {

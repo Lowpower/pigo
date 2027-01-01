@@ -35,6 +35,19 @@ func TestRuntimeHelperProcess(_ *testing.T) {
 		return
 	}
 	switch os.Getenv("PIGO_RUNTIME_EXT") {
+	case "session-shutdown-log":
+		_ = ext.Serve(ext.Handler{
+			Name:   "session-shutdown-log",
+			Events: []string{"session_shutdown"},
+			OnEvent: func(event string, _ map[string]any) map[string]any {
+				f, err := os.OpenFile(os.Getenv("PIGO_MARK"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+				if err == nil {
+					_, _ = f.WriteString(event + "\n")
+					_ = f.Close()
+				}
+				return nil
+			},
+		})
 	case "handled":
 		_ = ext.Serve(ext.Handler{
 			Name: "handled-ext",

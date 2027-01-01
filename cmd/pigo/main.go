@@ -126,7 +126,7 @@ Environment:
 		SilenceUsage: true,
 		Args:         cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runRoot(cmd, args, f)
+			return finishCoded(cmd, runRoot(cmd, args, f))
 		},
 	}
 
@@ -436,21 +436,22 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 			fmt.Fprintln(cmd.ErrOrStderr(), w)
 		}
 	}
-	defer eng.Close()
+	ctx, stopSignals := watchShutdownSignals(cmd.Context())
+	defer stopSignals()
+	defer eng.Shutdown()
 	if leftover := eng.UnclaimedFlags(); len(leftover) > 0 {
 		return fmt.Errorf("%s", formatUnclaimed(leftover))
 	}
 
-	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	history := eng.History()
 	switch mode {
 	case "interactive":
 		startup := interactiveStartup(prompt, restMsgs, promptImages)
 		if tui.ShouldOpenResumePicker(mode, f.resume, f.sessionID, f.sessionPath, f.fork, f.noSession) {
-			return tui.RunEngineResumePicker(cfg, eng, startup)
+			return finishSignalExit(ctx, tui.RunEngineResumePicker(ctx, cfg, eng, startup))
 		}
-		return tui.RunEngine(cfg, eng, startup)
+		return finishSignalExit(ctx, tui.RunEngine(ctx, cfg, eng, startup))
 	case "text", "print":
 		prompts := printPrompts(prompt, restMsgs, len(promptImages) > 0)
 		if len(prompts) == 0 {
@@ -463,7 +464,7 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 			last = eng.RunPrintPrompt(ctx, hist, p, promptImagesFor(i, promptImages))
 			hist = eng.History()
 		}
-		return finishPrintStatus(cmd, runtime.WritePrintText(out, last))
+		return finishSignalExit(ctx, finishPrintStatus(cmd, runtime.WritePrintText(out, last)))
 	case "json":
 		prompts := printPrompts(prompt, restMsgs, len(promptImages) > 0)
 		if len(prompts) == 0 {
@@ -479,9 +480,9 @@ func runRoot(cmd *cobra.Command, args []string, f cliFlags) error {
 			}
 			hist = eng.History()
 		}
-		return nil
+		return finishSignalExit(ctx, nil)
 	case "rpc":
-		return eng.ServeRPC(ctx, cmd.InOrStdin(), out)
+		return finishSignalExit(ctx, eng.ServeRPC(ctx, cmd.InOrStdin(), out))
 	default:
 		return fmt.Errorf("unknown --mode %q (want: text|json|rpc)", mode)
 	}
