@@ -43,6 +43,12 @@ func TestLoadProjectOverrideAndTrust(t *testing.T) {
 	if tools.Config.BlocksFirstPrompt() {
 		t.Fatal("codemode server should not block the first prompt")
 	}
+	if !tools.Config.HasIndirectTools() {
+		t.Fatal("codemode server should be reachable from scripts")
+	}
+	if serverNamed(got, "other").Config.HasIndirectTools() {
+		t.Fatal("direct server should not be an indirect namespace")
+	}
 	var sawMissing bool
 	for _, d := range diags {
 		if strings.Contains(d.Error(), "missing") && strings.Contains(d.Error(), "no user server") {

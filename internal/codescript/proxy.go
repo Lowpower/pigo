@@ -1,10 +1,20 @@
 package codescript
 
+import "encoding/json"
+
 // toolsProxyJS is the tools object: exact names, unique case/punctuation
 // matches, and namespace members such as tools.github.get_me.
-func toolsProxyJS() string {
+func toolsProxyJS(pending []string) string {
+	if pending == nil {
+		pending = []string{}
+	}
+	raw, err := json.Marshal(pending)
+	if err != nil || len(raw) == 0 {
+		raw = []byte("[]")
+	}
 	return `const __comparable = (name) => String(name).toLowerCase().replace(/[^a-z0-9]/g, "");
 const __toolKeys = Object.keys(__tools);
+const __pendingNS = ` + string(raw) + `;
 function __uniqueKey(key, names) {
   const wanted = __comparable(key);
   const hits = [];
@@ -20,6 +30,25 @@ function __starts(segments, start) {
   if (!start.length || segments.length < start.length) return false;
   for (let i = 0; i < start.length; i++) if (segments[i] !== start[i]) return false;
   return true;
+}
+function __pendingPrefix(prefix) {
+  const start = __segments(prefix);
+  if (!start.length) return false;
+  const withMcp = start[0] === "mcp" ? start : ["mcp"].concat(start);
+  for (const ns of __pendingNS) {
+    const segs = __segments(ns);
+    if (__starts(segs, start) && segs.length === start.length) return true;
+    if (__starts(segs, withMcp) && segs.length === withMcp.length) return true;
+    if (segs[0] === "mcp" && __starts(segs.slice(1), start) && segs.length === start.length + 1) return true;
+  }
+  return false;
+}
+function __pendingTool(name) {
+  const segs = __segments(name);
+  for (let n = segs.length; n >= 1; n--) {
+    if (__pendingPrefix(segs.slice(0, n).join("__"))) return true;
+  }
+  return false;
 }
 const __nsCache = {};
 function __namespace(prefix) {
@@ -39,7 +68,8 @@ function __namespace(prefix) {
     keys.push(rest);
     members[rest] = __tools[name];
   }
-  if (!keys.length) {
+  const pending = __pendingPrefix(prefix);
+  if (!keys.length && !pending) {
     __nsCache[prefix] = undefined;
     return undefined;
   }
@@ -52,6 +82,7 @@ function __namespace(prefix) {
       if (unique) return target[unique];
       const nested = __namespace(prefix + "__" + key);
       if (nested) return nested;
+      if (pending) return (args) => __pigo("tool", {name: prefix + "__" + key, args: args == null ? {} : args});
       return () => __pigo("missing", {name: prefix + "__" + key});
     }
   });
@@ -67,8 +98,31 @@ const tools = new Proxy(__tools, {
     if (unique) return target[unique];
     const ns = __namespace(key);
     if (ns) return ns;
+    if (__pendingTool(key)) return (args) => __pigo("tool", {name: key, args: args == null ? {} : args});
     return () => __pigo("missing", {name: key});
   }
 });
 `
+}
+
+func pendingJSNames(namespaces []Namespace) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(name string) {
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	for _, ns := range namespaces {
+		if !ns.Pending {
+			continue
+		}
+		add(ns.Name)
+		for _, alias := range ns.Aliases {
+			add(alias)
+		}
+	}
+	return out
 }

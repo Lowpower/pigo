@@ -93,6 +93,7 @@ func (e *Engine) noteScriptUsage(ctx context.Context, usage *ai.Usage) {
 }
 
 func (e *Engine) scriptEnv() codescript.Env {
+	e.syncMCPPending()
 	e.mu.Lock()
 	activeSet := e.activeToolNames != nil
 	active := append([]string(nil), e.activeToolNames...)
@@ -136,12 +137,44 @@ func (e *Engine) scriptEnv() codescript.Env {
 			list = append(list, item)
 		}
 	}
+	namespaces := e.scriptNamespaces(list)
+	pending := map[string]codescript.Namespace{}
+	for _, ns := range e.PendingNamespaces() {
+		pending[ns.Name] = codescript.Namespace{
+			Name: ns.Name, Description: ns.Description, Instructions: ns.Instructions,
+			Aliases: ns.Aliases, Pending: true,
+		}
+	}
+	for i := range namespaces {
+		if p, ok := pending[namespaces[i].Name]; ok {
+			namespaces[i].Pending = true
+			if namespaces[i].Description == "" {
+				namespaces[i].Description = p.Description
+			}
+			namespaces[i].Aliases = append(namespaces[i].Aliases, p.Aliases...)
+			delete(pending, namespaces[i].Name)
+		}
+	}
+	for _, ns := range pending {
+		namespaces = append(namespaces, ns)
+	}
 	return codescript.Env{
 		Tools:      list,
-		Namespaces: e.scriptNamespaces(list),
+		Namespaces: namespaces,
 		Active:     active,
 		ActiveSet:  activeSet,
 		Store:      store,
+		Refresh: func() ([]codescript.Tool, []codescript.Namespace) {
+			next := e.scriptEnv()
+			return next.Tools, next.Namespaces
+		},
+		WaitPending: func(ctx context.Context, name string) error {
+			canon := e.pendingNamespaceName(name)
+			if canon == "" {
+				canon = name
+			}
+			return e.waitScriptNamespace(ctx, canon)
+		},
 		Exec: func(ctx context.Context, name string, args map[string]any) (string, bool) {
 			if name == "codemode" || e.Tools == nil {
 				return "unknown tool: " + name, true

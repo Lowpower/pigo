@@ -277,7 +277,9 @@ same name again replaces the earlier declaration. `settlePendingNamespace`
 takes `name` and, on failure, `error`. After it settles, the namespace leaves
 the pending list. `getPendingNamespaces` returns the ones still pending.
 `waitPendingNamespace` waits until that name settles, a minute at most, and
-returns the failure reason when the namespace failed. Helpers:
+returns the failure reason when the namespace failed. A codemode script may
+call a tool in a pending namespace before it is registered; that call waits
+the same way. Helpers:
 `ext.RegisterPendingNamespace`, `ext.SettlePendingNamespace`,
 `ext.GetPendingNamespaces`, and `ext.RegisterTool` for a tool registered after
 the handshake. Call them from a tool, command, shortcut, or event handler.

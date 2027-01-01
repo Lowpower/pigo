@@ -90,6 +90,14 @@ A later call, `tool_search`, or a tool whose `reachesTools` names one of them
 waits for that server. Connecting does not list resources. pigo only records
 whether the server says it has resources.
 
+A server with `codemode` or `deferred` tools is a pending namespace while it
+connects and none of its tools are registered, including a reconnect after a
+failure. A codemode script does not wait for those servers before it starts.
+A call or a lookup that names the server waits for it, a minute at most. A
+search across namespaces returns immediately and lists the servers still
+connecting. `tool_search` and the resource tools still wait for every enabled
+server.
+
 `list_mcp_resources`, `list_mcp_resource_templates`, and `read_mcp_resource`
 are registered after an enabled, non-hidden server with resources is connected,
 and removed when none remain. Their exposure is the widest of those servers:

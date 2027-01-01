@@ -38,6 +38,14 @@ exposure is `codemode` or `deferred`. `hidden`, `model-only`, and `codemode`
 itself are not included. A missing name rejects. A spelling that uniquely
 matches one tool after ignoring case and punctuation calls that tool.
 
+A namespace whose tools are still coming is pending. That includes an MCP
+server with `codemode` or `deferred` tools that is connecting and has not
+registered tools yet, and an extension namespace declared with
+`registerPendingNamespace`. A script may call a tool in that namespace
+before the tools are registered, in any spelling. The call waits for the
+namespace, a minute at most, then runs the tool or fails: the namespace
+failed, it is still connecting, or it has no such tool.
+
 ## Find tools
 
 Scripts look up APIs with `await api(...)`. Each argument is one of:
@@ -59,6 +67,11 @@ things at once. `searchTools()`, `describeTool()`, `describeNamespace()`, and
 
 `describeNamespace` accepts `mcp__server`, the same name with `-` and `_`
 treated alike, and a namespace alias.
+
+A lookup that names a pending namespace waits for it the same way a call
+does: `api("github")`, `describeNamespace("github")`, `describeTool` of one
+of its tools, and a search with `namespace` set. A search across namespaces
+returns immediately and lists the namespaces still connecting.
 
 ## Calls and declarations
 

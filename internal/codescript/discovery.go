@@ -1,6 +1,7 @@
 package codescript
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -15,7 +16,10 @@ const (
 	apiUsageHint      = `// api() takes tool and namespace names, { query, namespace?, limit? } and { namespace }`
 )
 
-func (r *runner) api(body map[string]any) (string, error) {
+func (r *runner) api(ctx context.Context, body map[string]any) (string, error) {
+	if err := r.waitLookup(ctx, "api", body); err != nil {
+		return "", err
+	}
 	args := apiArgs(body["args"])
 	return okJSON(r.answerAPI(args))
 }
@@ -216,6 +220,7 @@ func (a *apiAnswer) search(query, namespace string, limit int) {
 		} else {
 			a.line(`// nothing matches "` + query + `"` + where)
 		}
+		a.unsearched(within)
 		return
 	}
 	lines := []string{`// best matches for "` + query + `"` + where}
@@ -233,6 +238,24 @@ func (a *apiAnswer) search(query, namespace string, limit int) {
 		lines = append(lines, `// full signatures: api("<name>")`)
 	}
 	a.blocks = append(a.blocks, strings.Join(lines, "\n"))
+	a.unsearched(within)
+}
+
+func (a *apiAnswer) unsearched(within []nsGroup) {
+	var connecting []string
+	groups := within
+	if groups == nil {
+		groups = a.r.groups
+	}
+	for _, g := range groups {
+		if g.Pending && len(toolsOf(a.r.visible, g.Name)) == 0 {
+			connecting = append(connecting, g.Name)
+		}
+	}
+	if len(connecting) == 0 {
+		return
+	}
+	a.line(`// not searched, still connecting: ` + strings.Join(connecting, ", ") + `; look again in a later script, or call a tool by name`)
 }
 
 func (a *apiAnswer) header(name string) string {
@@ -253,6 +276,9 @@ func (a *apiAnswer) header(name string) string {
 	}
 	if ns == nil {
 		return title
+	}
+	if ns.Pending && len(toolsOf(a.r.visible, ns.Name)) == 0 {
+		title = "// " + name + " (connecting: its tools are not listed yet; a call to one by name waits for it)"
 	}
 	text := strings.Join(strings.Fields(ns.Instructions), " ")
 	if text == "" {

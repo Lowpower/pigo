@@ -52,6 +52,7 @@ func (e *Engine) startMCP(ctx context.Context) {
 		})
 	}
 	mgr.Start(ctx)
+	e.syncMCPPending()
 }
 
 func (e *Engine) addExtensionMCP(name string, args map[string]any) {
@@ -164,6 +165,7 @@ func (e *Engine) onMCPChange() {
 		return
 	}
 	e.installMCPTools()
+	e.syncMCPPending()
 	section := e.mcp.Section()
 	names := mcpToolNames(e.mcp.Tools())
 	e.mcpMu.Lock()

@@ -105,6 +105,21 @@ func (c Config) BlocksFirstPrompt() bool {
 	return false
 }
 
+// HasIndirectTools reports whether some tools are reached from codemode or tool_search.
+func (c Config) HasIndirectTools() bool {
+	switch c.ExposureValue() {
+	case "codemode", "deferred":
+		return true
+	}
+	for _, rule := range c.ToolExposure {
+		switch normalizeExposure(rule.Exposure) {
+		case "codemode", "deferred":
+			return true
+		}
+	}
+	return false
+}
+
 // Server is one configured MCP server after user, project, and extension merge.
 type Server struct {
 	Name   string

@@ -355,6 +355,11 @@ func uncallableTool(e *Engine, name string) (string, bool) {
 }
 
 func (e *Engine) runNestedTool(ctx context.Context, id, name string, args map[string]any) (string, bool, json.RawMessage, *ai.Usage, json.RawMessage) {
+	resolved, err := e.resolveScriptTool(ctx, name)
+	if err != nil {
+		return err.Error(), true, nil, nil, nil
+	}
+	name = resolved
 	if reason, skip := uncallableTool(e, name); skip {
 		return reason, true, nil, nil, nil
 	}
