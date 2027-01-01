@@ -12,7 +12,7 @@ import (
 	"github.com/Lowpower/pigo/internal/ai"
 )
 
-func execCodemode(t *testing.T, e *Engine, ctx context.Context, code string) (string, bool) {
+func execCodemode(ctx context.Context, t *testing.T, e *Engine, code string) (string, bool) {
 	t.Helper()
 	tool := findBuiltin(e, "codemode")
 	if tool == nil {
@@ -38,7 +38,7 @@ func startSlowCodemodeMCP(t *testing.T, delay time.Duration) *Engine {
 func TestCodemodeLocalScriptIgnoresSlowMCP(t *testing.T) {
 	e := startSlowCodemodeMCP(t, 2*time.Second)
 	start := time.Now()
-	out, isErr := execCodemode(t, e, context.Background(), `const r = await tools.bash({command:"printf hi"}); return r.output`)
+	out, isErr := execCodemode(context.Background(), t, e, `const r = await tools.bash({command:"printf hi"}); return r.output`)
 	if isErr || !strings.HasPrefix(out, "hi") {
 		t.Fatalf("local script = %q err %v", out, isErr)
 	}
@@ -53,7 +53,7 @@ func TestCodemodeLocalScriptIgnoresSlowMCP(t *testing.T) {
 func TestCodemodeGlobalSearchListsConnectingMCP(t *testing.T) {
 	e := startSlowCodemodeMCP(t, 2*time.Second)
 	start := time.Now()
-	out, isErr := execCodemode(t, e, context.Background(), `
+	out, isErr := execCodemode(context.Background(), t, e, `
 		const found = await searchTools("bash");
 		const text = await api({query: "bash"});
 		return JSON.stringify({connecting: found.connecting, text});
@@ -80,7 +80,7 @@ func TestCodemodeNamedLookupWaitsForMCP(t *testing.T) {
 	} {
 		e := startSlowCodemodeMCP(t, 400*time.Millisecond)
 		start := time.Now()
-		out, isErr := execCodemode(t, e, context.Background(), code)
+		out, isErr := execCodemode(context.Background(), t, e, code)
 		if isErr {
 			t.Fatalf("%s = %q", code, out)
 		}
@@ -119,7 +119,7 @@ func TestCodemodeNamedCallWaitsAfterMCPReconnect(t *testing.T) {
 		t.Fatalf("reconnect pending=%v statuses=%+v", e.PendingNamespaces(), e.MCPStatuses())
 	}
 	start := time.Now()
-	out, isErr := execCodemode(t, e, context.Background(), `const ping = await tools.slow.ping({}); return JSON.stringify(ping)`)
+	out, isErr := execCodemode(context.Background(), t, e, `const ping = await tools.slow.ping({}); return JSON.stringify(ping)`)
 	if isErr || !strings.Contains(out, "pong") {
 		t.Fatalf("reconnect call = %q err %v", out, isErr)
 	}
@@ -135,7 +135,7 @@ func TestCodemodeNamedMCPWaitCancel(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 		cancel()
 	}()
-	out, isErr := execCodemode(t, e, ctx, `return await tools.slow.ping({})`)
+	out, isErr := execCodemode(ctx, t, e, `return await tools.slow.ping({})`)
 	if !isErr || (!strings.Contains(out, "canceled") && !strings.Contains(out, "cancelled")) {
 		t.Fatalf("cancel = %q err %v", out, isErr)
 	}
@@ -148,12 +148,12 @@ func TestCodemodeNamedMCPConnectFailure(t *testing.T) {
 	if !pendingHas(e, "mcp__dead") {
 		t.Fatalf("pending=%v statuses=%+v", e.PendingNamespaces(), e.MCPStatuses())
 	}
-	callOut, callErr := execCodemode(t, e, context.Background(), `return await tools.dead.ping({})`)
+	callOut, callErr := execCodemode(context.Background(), t, e, `return await tools.dead.ping({})`)
 	if !callErr {
 		t.Fatalf("failed call = %q", callOut)
 	}
 
-	out, isErr := execCodemode(t, e, context.Background(), `return await api("dead")`)
+	out, isErr := execCodemode(context.Background(), t, e, `return await api("dead")`)
 	if !isErr {
 		t.Fatalf("failed lookup = %q", out)
 	}
@@ -173,13 +173,13 @@ func TestCodemodeNamedMCPConnectFailure(t *testing.T) {
 
 func TestCodemodeNamedMCPMissingTool(t *testing.T) {
 	e := startSlowCodemodeMCP(t, 300*time.Millisecond)
-	out, isErr := execCodemode(t, e, context.Background(), `return await describeTool("slow.nope")`)
+	out, isErr := execCodemode(context.Background(), t, e, `return await describeTool("slow.nope")`)
 	if !isErr || !strings.Contains(out, "unknown tool: slow.nope") {
 		t.Fatalf("missing lookup = %q err %v", out, isErr)
 	}
 
 	e = startSlowCodemodeMCP(t, 300*time.Millisecond)
-	out, isErr = execCodemode(t, e, context.Background(), `return await tools.slow.nope({})`)
+	out, isErr = execCodemode(context.Background(), t, e, `return await tools.slow.nope({})`)
 	if !isErr || !strings.Contains(out, "unknown tool") {
 		t.Fatalf("missing call = %q err %v", out, isErr)
 	}
@@ -273,7 +273,7 @@ func TestCodemodeLateExtensionToolWaitsWhileMCPConnects(t *testing.T) {
 		_ = e.SettlePendingNamespace(nil, "lab", "")
 	}()
 	start := time.Now()
-	out, isErr := execCodemode(t, e, context.Background(), `return await tools.lab.run({})`)
+	out, isErr := execCodemode(context.Background(), t, e, `return await tools.lab.run({})`)
 	if isErr || !strings.Contains(out, "ran") {
 		t.Fatalf("late extension call = %q err %v", out, isErr)
 	}
