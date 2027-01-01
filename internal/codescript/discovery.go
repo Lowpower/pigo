@@ -1,6 +1,7 @@
 package codescript
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -15,9 +16,22 @@ const (
 	apiUsageHint      = `// api() takes tool and namespace names, { query, namespace?, limit? } and { namespace }`
 )
 
-func (r *runner) api(body map[string]any) (string, error) {
+func (r *runner) api(ctx context.Context, body map[string]any) (string, error) {
 	args := apiArgs(body["args"])
-	return okJSON(r.answerAPI(args))
+	waited, err := r.waitNamedLookups(ctx, apiLookupNames(args))
+	if err != nil {
+		return "", err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.refreshLocked()
+	text := r.answerAPI(args)
+	if waited {
+		if missing := r.missingNamedAPI(args); missing != "" {
+			return "", fmt.Errorf("unknown tool: %s", missing)
+		}
+	}
+	return okJSON(text)
 }
 
 func apiArgs(raw any) []any {
@@ -216,6 +230,7 @@ func (a *apiAnswer) search(query, namespace string, limit int) {
 		} else {
 			a.line(`// nothing matches "` + query + `"` + where)
 		}
+		a.connecting(namespace)
 		return
 	}
 	lines := []string{`// best matches for "` + query + `"` + where}
@@ -233,6 +248,18 @@ func (a *apiAnswer) search(query, namespace string, limit int) {
 		lines = append(lines, `// full signatures: api("<name>")`)
 	}
 	a.blocks = append(a.blocks, strings.Join(lines, "\n"))
+	a.connecting(namespace)
+}
+
+func (a *apiAnswer) connecting(namespace string) {
+	if namespace != "" {
+		return
+	}
+	names := a.r.connectingNamespaces()
+	if len(names) == 0 {
+		return
+	}
+	a.line("// connecting: " + strings.Join(names, ", "))
 }
 
 func (a *apiAnswer) header(name string) string {
@@ -336,4 +363,93 @@ func joinNonEmpty(parts []string, sep string) string {
 		}
 	}
 	return strings.Join(kept, sep)
+}
+
+func apiLookupNames(args []any) []string {
+	var names []string
+	for _, arg := range args {
+		if obj, ok := arg.(map[string]any); ok {
+			if ns, _ := obj["namespace"].(string); strings.TrimSpace(ns) != "" {
+				names = append(names, ns)
+			}
+			continue
+		}
+		if arg == nil {
+			continue
+		}
+		if name := strings.TrimSpace(fmt.Sprint(arg)); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func (r *runner) waitNamedLookups(ctx context.Context, names []string) (bool, error) {
+	waited := false
+	wait := r.env.WaitPending
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		r.mu.Lock()
+		r.refreshLocked()
+		pending := PendingNamespaceFor(r.env.Pending, name) != ""
+		r.mu.Unlock()
+		if pending {
+			waited = true
+		}
+		if wait == nil {
+			continue
+		}
+		if err := wait(ctx, name); err != nil {
+			return waited, err
+		}
+	}
+	return waited, nil
+}
+
+func (r *runner) missingNamedAPI(args []any) string {
+	for _, name := range apiLookupNames(args) {
+		if len(findNamespacesLoose(r.groups, name)) > 0 {
+			continue
+		}
+		if len(findToolsForAPI(r.visible, name)) > 0 {
+			continue
+		}
+		if _, ok := r.lookupCall(name); ok {
+			continue
+		}
+		return name
+	}
+	return ""
+}
+
+func (r *runner) connectingNamespaces() []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, ns := range r.env.Pending {
+		if ns.Name == "" || seen[ns.Name] {
+			continue
+		}
+		if namespaceListed(r.visible, ns) {
+			continue
+		}
+		seen[ns.Name] = true
+		names = append(names, ns.Name)
+	}
+	if names == nil {
+		names = []string{}
+	}
+	return names
+}
+
+func namespaceListed(tools []Tool, ns Namespace) bool {
+	want := looseName(ns.Name)
+	for _, t := range tools {
+		if t.Namespace == ns.Name || looseName(t.Namespace) == want {
+			return true
+		}
+	}
+	return false
 }

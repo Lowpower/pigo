@@ -129,6 +129,9 @@ func (e *Engine) scriptEnv() codescript.Env {
 					item.Schema = info.Schema
 				}
 			}
+			if item.Namespace == "" {
+				item.Namespace = e.namespaceOfSettledTool(item.Name)
+			}
 			item.OutputSchema = e.toolOutputSchema(tool)
 			if c, ok := tool.(tools.PromptContributor); ok {
 				item.Guidelines = append([]string(nil), c.PromptGuidelines()...)
@@ -137,13 +140,14 @@ func (e *Engine) scriptEnv() codescript.Env {
 		}
 	}
 	return codescript.Env{
-		Tools:      list,
-		Namespaces: e.scriptNamespaces(list),
-		Pending:    scriptPending(e.PendingNamespaces()),
-		Active:     active,
-		ActiveSet:  activeSet,
-		Store:      store,
-		Refresh:    func() codescript.Env { return e.scriptEnv() },
+		Tools:       list,
+		Namespaces:  e.scriptNamespaces(list),
+		Pending:     scriptPending(e.PendingNamespaces()),
+		Active:      active,
+		ActiveSet:   activeSet,
+		Store:       store,
+		Refresh:     func() codescript.Env { return e.scriptEnv() },
+		WaitPending: e.waitNamedLookup,
 		Exec: func(ctx context.Context, name string, args map[string]any) (string, bool) {
 			if name == "codemode" || e.Tools == nil {
 				return "unknown tool: " + name, true
@@ -225,7 +229,25 @@ func (e *Engine) scriptNamespaces(tools []codescript.Tool) []codescript.Namespac
 			add(codescript.Namespace{Name: tool.Namespace})
 		}
 	}
+	if e != nil {
+		for _, ns := range append(e.PendingNamespaces(), e.settledNamespaces()...) {
+			add(codescript.Namespace{
+				Name:         ns.Name,
+				Description:  ns.Description,
+				Instructions: ns.Instructions,
+				Aliases:      append([]string(nil), ns.Aliases...),
+			})
+		}
+	}
 	return out
+}
+
+func (e *Engine) namespaceOfSettledTool(name string) string {
+	if e == nil || name == "" {
+		return ""
+	}
+	list := append(e.PendingNamespaces(), e.settledNamespaces()...)
+	return codescript.PendingNamespaceFor(scriptPending(list), name)
 }
 
 func (e *Engine) scriptModelList(kind, provider string, available bool) ([]codescript.ModelInfo, error) {

@@ -31,6 +31,7 @@ type pendingEntry struct {
 }
 
 type pendingOutcome struct {
+	ns  PendingNamespace
 	err string
 }
 
@@ -155,7 +156,7 @@ func (e *Engine) finishPendingLocked(entry *pendingEntry, reason string) {
 		delete(e.pendingNS, entry.ns.Name)
 	}
 	entry.err = reason
-	e.pendingLast[entry.ns.Name] = pendingOutcome{err: reason}
+	e.pendingLast[entry.ns.Name] = pendingOutcome{ns: clonePending(entry.ns), err: reason}
 	select {
 	case <-entry.done:
 	default:
@@ -322,6 +323,64 @@ func (e *Engine) pendingNameFor(name string) string {
 		return ""
 	}
 	return codescript.PendingNamespaceFor(scriptPending(e.PendingNamespaces()), name)
+}
+
+func (e *Engine) lookupWaitName(name string) string {
+	if ns := e.pendingNameFor(name); ns != "" {
+		return ns
+	}
+	return e.failedNameFor(name)
+}
+
+func (e *Engine) failedNameFor(name string) string {
+	if e == nil {
+		return ""
+	}
+	return codescript.PendingNamespaceFor(scriptPending(e.lastNamespaces(true)), name)
+}
+
+func (e *Engine) lastNamespaces(failed bool) []PendingNamespace {
+	if e == nil {
+		return nil
+	}
+	e.pendingMu.Lock()
+	e.initPendingLocked()
+	var out []PendingNamespace
+	for _, last := range e.pendingLast {
+		if (last.err != "") == failed && last.ns.Name != "" {
+			out = append(out, clonePending(last.ns))
+		}
+	}
+	e.pendingMu.Unlock()
+	return out
+}
+
+func (e *Engine) settledNamespaces() []PendingNamespace {
+	return e.lastNamespaces(false)
+}
+
+// waitNamedLookup waits for a namespace a script lookup named. Names that are
+// not pending or recently failed return immediately.
+func (e *Engine) waitNamedLookup(ctx context.Context, name string) error {
+	if e == nil {
+		return nil
+	}
+	ns := e.lookupWaitName(name)
+	if ns == "" {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, pendingWaitDefault)
+	defer cancel()
+	if err := e.WaitPendingNamespace(waitCtx, ns); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			return fmt.Errorf("namespace %s is still connecting after one minute", ns)
+		}
+		return err
+	}
+	return nil
 }
 
 func scriptPending(list []PendingNamespace) []codescript.Namespace {
