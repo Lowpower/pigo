@@ -231,6 +231,10 @@ type Engine struct {
 	warmReq    []ai.Message
 	warmKey    string
 	warmTokens int
+
+	closeOnce       sync.Once
+	shutdownOnce    sync.Once
+	sessionExitOnce sync.Once
 }
 
 type autoCompleteReg struct {
@@ -1464,23 +1468,96 @@ func (t extTool) Execute(ctx context.Context, args map[string]any) (string, bool
 	return res.Text, res.IsError
 }
 
+const shutdownWait = 5 * time.Second
+
+// Shutdown aborts an in-flight run, waits for it to settle, then Close.
+// Process exit uses this so a signal or hangup still persists the aborted turn.
+func (e *Engine) Shutdown() {
+	if e == nil {
+		return
+	}
+	e.shutdownOnce.Do(func() {
+		e.abortActiveRun()
+		e.waitIdle(shutdownWait)
+		e.Close()
+	})
+}
+
+// abortActiveRun cancels the current turn the same way the abort host call does.
+func (e *Engine) abortActiveRun() {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	fn := e.runAbort
+	starting := e.runStarting
+	active := e.runActive || e.busy || e.runStarting
+	if starting {
+		e.abortRequested = true
+		fn = nil
+	}
+	e.mu.Unlock()
+	if !active && fn == nil {
+		return
+	}
+	if fn != nil {
+		fn()
+	} else if active {
+		e.noteRunAbort()
+	}
+	e.AbortRetry()
+	e.AbortCompact()
+}
+
+func (e *Engine) waitIdle(timeout time.Duration) {
+	if e == nil {
+		return
+	}
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		e.mu.Lock()
+		idle := !e.busy && !e.compacting && !e.runStarting
+		e.mu.Unlock()
+		if idle {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func (e *Engine) emitProcessSessionShutdown() {
+	if e == nil {
+		return
+	}
+	e.sessionExitOnce.Do(func() {
+		e.DispatchEvent(context.Background(), "session_shutdown", map[string]any{"sessionId": e.sessionID()})
+	})
+}
+
 // Close flushes telemetry then stops extension subprocesses.
+// Process exit emits session_shutdown once before hosts are closed.
 func (e *Engine) Close() {
-	e.cancelCacheWarmer()
-	e.releaseSessionResources(e.sessionID())
-	e.closeMCP()
-	e.clearPendingNamespaces("engine closed")
-	e.wakePendingWaiters()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	_ = telemetry.Shutdown(ctx)
-	if e.toolRunner != nil {
-		_ = e.toolRunner.Close()
-		e.toolRunner = nil
+	if e == nil {
+		return
 	}
-	for _, h := range e.Hosts {
-		_ = h.Close()
-	}
+	e.closeOnce.Do(func() {
+		e.emitProcessSessionShutdown()
+		e.cancelCacheWarmer()
+		e.releaseSessionResources(e.sessionID())
+		e.closeMCP()
+		e.clearPendingNamespaces("engine closed")
+		e.wakePendingWaiters()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = telemetry.Shutdown(ctx)
+		if e.toolRunner != nil {
+			_ = e.toolRunner.Close()
+			e.toolRunner = nil
+		}
+		for _, h := range e.Hosts {
+			_ = h.Close()
+		}
+	})
 }
 
 func (e *Engine) cancelCacheWarmer() {
@@ -2528,6 +2605,12 @@ func (e *Engine) PrintText(ctx context.Context, out io.Writer, history []ai.Mess
 // RunPrintPrompt runs one text-mode prompt, including settle continuation,
 // and writes nothing. Assistant stop reasons stay on the returned transcript.
 func (e *Engine) RunPrintPrompt(ctx context.Context, history []ai.Message, user string, images []ai.ImageContent) []agent.Msg {
+	ctx, cancel := context.WithCancel(ctx)
+	cancel = e.SetRunAbort(cancel)
+	defer func() {
+		cancel()
+		e.SetRunAbort(nil)
+	}()
 	e.BeginUserRun()
 	hist := history
 	first := true
@@ -2652,6 +2735,12 @@ func (e *Engine) PrintJSON(ctx context.Context, out io.Writer, history []ai.Mess
 }
 
 func (e *Engine) printJSON(ctx context.Context, out io.Writer, history []ai.Message, user string, images []ai.ImageContent, prepare bool) error {
+	ctx, cancel := context.WithCancel(ctx)
+	cancel = e.SetRunAbort(cancel)
+	defer func() {
+		cancel()
+		e.SetRunAbort(nil)
+	}()
 	enc := json.NewEncoder(out)
 	e.sessionEventMu.Lock()
 	write := e.onSessionEvent

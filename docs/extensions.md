@@ -148,6 +148,11 @@ can opt in with `compat.deferredToolsMode: "kimi"` instead.
 `telemetry_span`, `agent_settled`, `cache_warming_decision`,
 `mcp_servers_change`.
 
+Process exit emits `session_shutdown` once for the current session, after an
+in-flight run is aborted and before extension processes are closed. Switching,
+forking, or cloning a session still emits `session_shutdown` for the session
+being left.
+
 `telemetry_span` is fire-and-forget (`EmitEvent`, no `event_result`). The
 payload is a `SpanRecord`: `name`, `trace_id`, `span_id`, `parent_span_id`,
 unix-nano timestamps, `status`, `attrs`. Prompt text and tool arguments are

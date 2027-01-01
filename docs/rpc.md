@@ -65,7 +65,9 @@ same `id`.
 An extension can request shutdown with `RequestShutdown`. If the session is idle
 and no command is being handled, RPC mode exits without waiting for another
 stdin command. Otherwise it exits after the current command writes its response,
-or after the active run becomes idle. Closing stdin still requests an orderly
-shutdown.
+or after the active run becomes idle. `quit` waits for an in-flight prompt to
+settle. Closing stdin or receiving a shutdown signal abort an in-flight prompt,
+wait for that abort to settle, then exit. Process exit emits `session_shutdown`
+once and then closes extensions.
 
 For a long-lived Unix socket instead of stdin/stdout, see [server.md](server.md).
