@@ -38,6 +38,13 @@ exposure is `codemode` or `deferred`. `hidden`, `model-only`, and `codemode`
 itself are not included. A missing name rejects. A spelling that uniquely
 matches one tool after ignoring case and punctuation calls that tool.
 
+A script may name a tool in a namespace that is still connecting, such as
+`tools.slow.ping` or `tools.mcp__slow__ping`. That call waits for the named
+namespace, up to one minute, then runs the tool if it is registered. A local
+tool call does not wait for other namespaces. Waiting follows the script
+context. After the wait, a missing tool, a failed namespace, or a namespace
+that is still connecting each rejects with its own reason.
+
 ## Find tools
 
 Scripts look up APIs with `await api(...)`. Each argument is one of:
@@ -59,6 +66,11 @@ things at once. `searchTools()`, `describeTool()`, `describeNamespace()`, and
 
 `describeNamespace` accepts `mcp__server`, the same name with `-` and `_`
 treated alike, and a namespace alias.
+
+A global `searchTools()` or `api({query})` returns immediately and lists
+namespaces that are still connecting. `api("slow")`, `describeNamespace("slow")`,
+`describeTool("slow.ping")`, and `searchTools(query, { namespace: "slow" })`
+wait for that namespace, up to one minute, then look it up.
 
 ## Calls and declarations
 

@@ -86,9 +86,15 @@ an explicit set.
 
 A server blocks the first prompt only when its exposure is `direct` or a
 `toolExposure` rule is `direct`. Other servers connect in the background.
-A later call, `tool_search`, or a tool whose `reachesTools` names one of them
-waits for that server. Connecting does not list resources. pigo only records
-whether the server says it has resources.
+While a `codemode` or `deferred` server is connecting and has no tools yet,
+its namespace is pending as `mcp__<server>`. A later `tool_search`, or a
+tool whose `reachesTools` names that server, still waits for it. A
+codemode script may name-call `tools.<server>.<tool>` or look up that
+namespace before connect finishes; those named calls and lookups wait up
+to one minute. A global `searchTools` or `api({query})` returns immediately
+and lists connecting namespaces. A script that only calls local tools does
+not wait for a slow server. Connecting does not list resources. pigo only
+records whether the server says it has resources.
 
 `list_mcp_resources`, `list_mcp_resource_templates`, and `read_mcp_resource`
 are registered after an enabled, non-hidden server with resources is connected,
