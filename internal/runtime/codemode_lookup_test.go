@@ -99,15 +99,43 @@ func TestCodemodeNamedLookupMissingTool(t *testing.T) {
 	if err := e.RegisterPendingNamespace(nil, PendingNamespace{Name: "lab"}); err != nil {
 		t.Fatal(err)
 	}
+	type result struct {
+		out   string
+		isErr bool
+	}
+	done := make(chan result, 1)
 	go func() {
-		time.Sleep(30 * time.Millisecond)
-		_ = e.SettlePendingNamespace(nil, "lab", "")
+		out, isErr := codeTool{engine: e}.Execute(context.Background(), map[string]any{
+			"code": `return await describeTool("lab.run")`,
+		})
+		done <- result{out: out, isErr: isErr}
 	}()
-	out, isErr := codeTool{engine: e}.Execute(context.Background(), map[string]any{
-		"code": `return await describeTool("lab.run")`,
-	})
-	if !isErr || !strings.Contains(out, "unknown tool: lab.run") {
-		t.Fatalf("missing = %q err %v", out, isErr)
+	started := time.Now()
+	for time.Since(started) < 200*time.Millisecond {
+		select {
+		case got := <-done:
+			t.Fatalf("lookup finished before settle: %q err %v", got.out, got.isErr)
+		default:
+		}
+		if !pendingHas(e, "lab") {
+			t.Fatal("namespace settled before the lookup waited")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	select {
+	case got := <-done:
+		t.Fatalf("lookup finished before settle: %q err %v", got.out, got.isErr)
+	default:
+	}
+	if !pendingHas(e, "lab") {
+		t.Fatal("namespace settled before the lookup waited")
+	}
+	if err := e.SettlePendingNamespace(nil, "lab", ""); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	if !got.isErr || !strings.Contains(got.out, "unknown tool: lab.run") {
+		t.Fatalf("missing = %q err %v", got.out, got.isErr)
 	}
 }
 
