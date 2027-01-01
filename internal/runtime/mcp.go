@@ -51,6 +51,7 @@ func (e *Engine) startMCP(ctx context.Context) {
 			e.addExtensionMCP(name, args)
 		})
 	}
+	e.syncMCPPending()
 	mgr.Start(ctx)
 }
 
@@ -73,6 +74,7 @@ func (e *Engine) addExtensionMCP(name string, args map[string]any) {
 		}
 	}
 	e.mcp.Add(srv)
+	e.syncMCPPending()
 }
 
 // MCPStatuses is the current server list. It is empty when MCP is not loaded.
@@ -137,6 +139,52 @@ func (e *Engine) closeMCP() {
 	e.mcp = nil
 }
 
+// syncMCPPending registers eligible connecting servers with no tools as
+// pending namespaces, and settles them after tools are installed or the
+// connect fails. It reuses the #578 pending table.
+func (e *Engine) syncMCPPending() {
+	if e == nil || e.mcp == nil {
+		return
+	}
+	pending := map[string]bool{}
+	for _, ns := range e.PendingNamespaces() {
+		pending[ns.Name] = true
+	}
+	hasTools := map[string]bool{}
+	for _, spec := range e.mcp.Tools() {
+		hasTools[spec.Server] = true
+	}
+	for _, st := range e.mcp.Statuses() {
+		name := mcp.Namespace(st.Name)
+		srv, ok := e.mcp.Server(st.Name)
+		eligible := ok && srv.Config.Enabled && srv.Config.HasIndirectTools()
+		wantPending := eligible && st.Status == "connecting" && !hasTools[st.Name]
+		if wantPending {
+			if !pending[name] {
+				_ = e.RegisterPendingNamespace(nil, PendingNamespace{
+					Name:        name,
+					Description: st.Description,
+					Aliases:     []string{st.Name},
+				})
+			}
+			continue
+		}
+		if !pending[name] {
+			continue
+		}
+		switch st.Status {
+		case "ready":
+			_ = e.SettlePendingNamespace(nil, name, "")
+		case "failed", "disabled":
+			reason := st.Err
+			if reason == "" {
+				reason = st.Status
+			}
+			_ = e.SettlePendingNamespace(nil, name, reason)
+		}
+	}
+}
+
 func (e *Engine) waitDirectMCP(ctx context.Context) error {
 	if e == nil || e.mcp == nil {
 		return nil
@@ -164,6 +212,7 @@ func (e *Engine) onMCPChange() {
 		return
 	}
 	e.installMCPTools()
+	e.syncMCPPending()
 	section := e.mcp.Section()
 	names := mcpToolNames(e.mcp.Tools())
 	e.mcpMu.Lock()
