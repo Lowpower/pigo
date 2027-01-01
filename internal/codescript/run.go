@@ -38,6 +38,12 @@ const ToolDescription = "Run one JavaScript script (top-level await and return).
 type Env struct {
 	Tools      []Tool
 	Namespaces []Namespace
+	// Pending lists namespaces whose tools are still coming. A script may
+	// name-call a tool in one of these namespaces before it is registered.
+	Pending []Namespace
+	// Refresh returns the current catalog after a pending namespace settles.
+	// Nil keeps the catalog from the start of the script.
+	Refresh func() Env
 	// Active is the session tool set. ActiveSet false means every direct tool
 	// in Tools is in the session.
 	Active    []string
@@ -169,6 +175,10 @@ func (r *runner) prelude() string {
 	b.WriteString("  const raw = await host.bridge(op, JSON.stringify(payload === undefined ? null : payload));\n")
 	b.WriteString("  return JSON.parse(raw);\n")
 	b.WriteString("}\n")
+	rawPending, _ := json.Marshal(pendingNames(r.env.Pending))
+	b.WriteString("let __pending = ")
+	b.Write(rawPending)
+	b.WriteString(";\n")
 	b.WriteString("const __tools = {\n")
 	for _, t := range r.visible {
 		name, _ := json.Marshal(t.Name)
@@ -179,7 +189,20 @@ func (r *runner) prelude() string {
 		b.WriteString(", args: args == null ? {} : args}),\n")
 	}
 	b.WriteString("};\n")
-	b.WriteString("Object.freeze(__tools);\n")
+	b.WriteString("async function __refreshCatalog() {\n")
+	b.WriteString("  const cat = await __pigo(\"catalog\", {});\n")
+	b.WriteString("  const next = {};\n")
+	b.WriteString("  for (const item of (cat && cat.tools) || []) {\n")
+	b.WriteString("    const real = item.name;\n")
+	b.WriteString("    const js = item.js || real;\n")
+	b.WriteString("    next[js] = (args) => __pigo(\"tool\", {name: real, args: args == null ? {} : args});\n")
+	b.WriteString("  }\n")
+	b.WriteString("  for (const key of Object.keys(__tools)) delete __tools[key];\n")
+	b.WriteString("  Object.assign(__tools, next);\n")
+	b.WriteString("  __toolKeys = Object.keys(__tools);\n")
+	b.WriteString("  for (const key of Object.keys(__nsCache)) delete __nsCache[key];\n")
+	b.WriteString("  __pending = (cat && cat.pending) || [];\n")
+	b.WriteString("}\n")
 	b.WriteString(toolsProxyJS())
 	b.WriteString("async function api() { return __pigo(\"api\", {args: Array.prototype.slice.call(arguments)}); }\n")
 	b.WriteString("async function text(value) { return __pigo(\"text\", {value}); }\n")
@@ -261,6 +284,8 @@ func (r *runner) bridge(ctx context.Context, args []any) (string, error) {
 	switch op {
 	case "tool":
 		return r.callTool(ctx, body)
+	case "catalog":
+		return r.catalog()
 	case "missing":
 		name, _ := body["name"].(string)
 		if ns, _ := body["namespace"].(bool); ns {
@@ -299,28 +324,119 @@ func (r *runner) bridge(ctx context.Context, args []any) (string, error) {
 
 func (r *runner) callTool(ctx context.Context, body map[string]any) (string, error) {
 	name, _ := body["name"].(string)
-	tool, ok := r.lookupCall(name)
-	if !ok {
-		return "", fmt.Errorf("%s", suggest(name, r.visible))
-	}
 	args, _ := body["args"].(map[string]any)
 	if args == nil {
 		args = map[string]any{}
 	}
+	r.mu.Lock()
+	tool, ok := r.lookupCall(name)
+	if !ok {
+		r.refreshLocked()
+		tool, ok = r.lookupCall(name)
+	}
+	pending := !ok && r.pendingCallLocked(name)
+	visible := append([]Tool(nil), r.visible...)
+	r.mu.Unlock()
+	if !ok && !pending {
+		return "", fmt.Errorf("%s", suggest(name, visible))
+	}
+	callName := name
+	if ok {
+		callName = tool.Name
+	}
 	if r.env.Exec == nil {
 		return "", fmt.Errorf("tool executor is not configured")
 	}
-	val, isErr := r.env.Exec(ctx, tool.Name, args)
-	if isErr && (tool.OutputSchema == nil || (resourceToolRejectsPlainError(tool.Name) && !jsonValue(val))) {
+	val, isErr := r.env.Exec(ctx, callName, args)
+	if pending {
+		r.mu.Lock()
+		r.refreshLocked()
+		if resolved, found := r.lookupCall(name); found {
+			tool, ok = resolved, true
+		} else if resolved, found := r.lookupCall(callName); found {
+			tool, ok = resolved, true
+		}
+		r.mu.Unlock()
+	}
+	if isErr && (!ok || tool.OutputSchema == nil || (resourceToolRejectsPlainError(tool.Name) && !jsonValue(val))) {
 		if val == "" {
 			val = "tool failed"
 		}
 		return "", fmt.Errorf("%s", val)
 	}
-	if tool.OutputSchema != nil && jsonValue(val) {
+	if ok && tool.OutputSchema != nil && jsonValue(val) {
 		return val, nil
 	}
 	return okJSON(val)
+}
+
+func (r *runner) catalog() (string, error) {
+	r.mu.Lock()
+	r.refreshLocked()
+	tools := make([]catalogTool, 0, len(r.visible))
+	for _, t := range r.visible {
+		tools = append(tools, catalogTool{Name: t.Name, JS: jsName(t.Name)})
+	}
+	pending := pendingNames(r.env.Pending)
+	r.mu.Unlock()
+	return okJSON(map[string]any{"tools": tools, "pending": pending})
+}
+
+type catalogTool struct {
+	Name string `json:"name"`
+	JS   string `json:"js"`
+}
+
+func (r *runner) refreshLocked() {
+	if r.env.Refresh == nil {
+		return
+	}
+	next := r.env.Refresh()
+	r.env.Tools = next.Tools
+	r.env.Namespaces = next.Namespaces
+	r.env.Pending = next.Pending
+	r.env.Active = next.Active
+	r.env.ActiveSet = next.ActiveSet
+	r.visible = callable(r.env)
+	r.index()
+}
+
+func (r *runner) pendingCallLocked(name string) bool {
+	return PendingNamespaceFor(r.env.Pending, name) != ""
+}
+
+func pendingNames(list []Namespace) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	for _, ns := range list {
+		add(ns.Name)
+		for _, alias := range ns.Aliases {
+			add(alias)
+		}
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out
+}
+
+// ResolveCall returns the catalog name a script call refers to.
+func ResolveCall(env Env, name string) (string, bool) {
+	r := &runner{env: env, visible: callable(env)}
+	r.index()
+	tool, ok := r.lookupCall(name)
+	if !ok {
+		return "", false
+	}
+	return tool.Name, true
 }
 
 // resourceToolRejectsPlainError keeps list/read failures as rejected promises.

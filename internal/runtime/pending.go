@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Lowpower/pigo/internal/codescript"
 	"github.com/Lowpower/pigo/internal/config"
 	"github.com/Lowpower/pigo/internal/ext"
 	"github.com/Lowpower/pigo/internal/tools"
@@ -270,6 +271,70 @@ func pendingMaps(list []PendingNamespace) []any {
 func clonePending(ns PendingNamespace) PendingNamespace {
 	ns.Aliases = append([]string(nil), ns.Aliases...)
 	return ns
+}
+
+// awaitPendingCall waits for the pending namespace a script named, then
+// resolves the real tool name. A name that already matches a registered tool
+// returns immediately so waitMCPForCall can still cover MCP reconnects.
+func (e *Engine) awaitPendingCall(ctx context.Context, name string) (string, string) {
+	if e == nil {
+		return name, ""
+	}
+	if e.Tools != nil && e.Tools.Has(name) {
+		return name, ""
+	}
+	if resolved, ok := e.resolveScriptName(name); ok {
+		return resolved, ""
+	}
+	ns := e.pendingNameFor(name)
+	if ns == "" {
+		return name, ""
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, pendingWaitDefault)
+	defer cancel()
+	if err := e.WaitPendingNamespace(waitCtx, ns); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			return "", fmt.Sprintf("namespace %s is still connecting", ns)
+		}
+		return "", err.Error()
+	}
+	if resolved, ok := e.resolveScriptName(name); ok {
+		return resolved, ""
+	}
+	if e.Tools != nil && e.Tools.Has(name) {
+		return name, ""
+	}
+	return "", "unknown tool: " + name
+}
+
+func (e *Engine) resolveScriptName(name string) (string, bool) {
+	if e == nil {
+		return "", false
+	}
+	return codescript.ResolveCall(e.scriptEnv(), name)
+}
+
+func (e *Engine) pendingNameFor(name string) string {
+	if e == nil {
+		return ""
+	}
+	return codescript.PendingNamespaceFor(scriptPending(e.PendingNamespaces()), name)
+}
+
+func scriptPending(list []PendingNamespace) []codescript.Namespace {
+	out := make([]codescript.Namespace, 0, len(list))
+	for _, ns := range list {
+		out = append(out, codescript.Namespace{
+			Name:         ns.Name,
+			Description:  ns.Description,
+			Instructions: ns.Instructions,
+			Aliases:      append([]string(nil), ns.Aliases...),
+		})
+	}
+	return out
 }
 
 func pendingWaitTimeout(args map[string]any) time.Duration {

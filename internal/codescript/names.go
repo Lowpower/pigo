@@ -216,3 +216,32 @@ func equalSegments(a, b []string) bool {
 	}
 	return true
 }
+
+// PendingNamespaceFor returns the pending namespace a script name belongs to.
+// The name may be the namespace, an alias, or a tool path such as lab.run.
+func PendingNamespaceFor(pending []Namespace, name string) string {
+	if strings.TrimSpace(name) == "" || len(pending) == 0 {
+		return ""
+	}
+	groups := collectNamespaces(Env{Namespaces: pending}, nil)
+	if g := findNamespace(groups, name); g != nil {
+		return g.Name
+	}
+	if hits := findNamespacesLoose(groups, name); len(hits) == 1 {
+		return hits[0].Name
+	}
+	segs := pathSegments(name)
+	for n := len(segs) - 1; n >= 1; n-- {
+		prefix := segs[:n]
+		var matched []nsGroup
+		for _, g := range groups {
+			if namespaceHasPrefix(g, prefix) {
+				matched = append(matched, g)
+			}
+		}
+		if len(matched) == 1 {
+			return matched[0].Name
+		}
+	}
+	return ""
+}

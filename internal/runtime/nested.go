@@ -355,6 +355,13 @@ func uncallableTool(e *Engine, name string) (string, bool) {
 }
 
 func (e *Engine) runNestedTool(ctx context.Context, id, name string, args map[string]any) (string, bool, json.RawMessage, *ai.Usage, json.RawMessage) {
+	resolved, waitErr := e.awaitPendingCall(ctx, name)
+	if waitErr != "" {
+		return waitErr, true, nil, nil, nil
+	}
+	if resolved != "" {
+		name = resolved
+	}
 	if reason, skip := uncallableTool(e, name); skip {
 		return reason, true, nil, nil, nil
 	}
